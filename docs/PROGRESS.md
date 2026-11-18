@@ -1,0 +1,71 @@
+# Progress Diary
+
+## Step 1: Check Java installation
+- **What we did:** Checked the empty project folder and ran `java -version` in the terminal to confirm Java 21 is installed.
+- **What I learned:** Java is the programming language we use for our backend, and the terminal is a text window for running commands.
+- **What is next:** Check if Docker is installed, or create the starting Spring Boot project.
+
+## Step 2: Create the starter Spring Boot project
+- **What we did:** Created a starter project on Spring Initializr (`start.spring.io`) with Java 21, Maven, and Spring Web, and moved the files into the main project folder.
+- **What I learned:** Spring Initializr builds a ready-to-use folder template, and Maven is the helper tool that manages dependencies (extra toolboxes like Spring Web).
+- **What is next:** Look at `pom.xml` (and check the version/name) and run the starter app for the first time.
+
+## Step 3: Run the Spring Boot app for the first time
+- **What we did:** Fixed `JAVA_HOME` to point to `C:\Program Files\Java\jdk-21.0.12.1` and ran `.\mvnw.cmd spring-boot:run`. The app started on port `8080`.
+- **What I learned:** `JAVA_HOME` tells tools like Maven where Java lives, and a web server listens on a port (like `8080`) for requests.
+- **What is next:** Read `DemoApplication.java` line by line and create our first tiny web endpoint.
+
+## Step 4: Understand `DemoApplication.java`
+- **What we did:** Opened `DemoApplication.java` and read all 13 lines in plain English.
+- **What I learned:** `package` is the code's folder address, `import` borrows tools, `@SpringBootApplication` turns on Spring Boot's setup, and `main` is the Start button.
+- **What is next:** Create our first tiny web endpoint (a `/health` URL) so our backend can answer a real request.
+
+## Step 5: Create `HealthController.java` and fix IntelliJ Maven sync
+- **What we did:** Created `HealthController.java` with a `/health` endpoint, set IntelliJ's SDK to Java 21, and switched IntelliJ's Maven home path to Bundled Maven so it reads `pom.xml` cleanly.
+- **What I learned:** A controller (`@RestController`) handles web requests, and `@GetMapping("/health")` connects the `/health` URL to a Java method.
+- **What is next:** Start the app and open `http://localhost:8080/health` in the browser to see our backend respond.
+
+## Step 6: Test the `/health` endpoint in the browser
+- **What we did:** Restarted the Spring Boot app with `.\mvnw.cmd spring-boot:run` and visited `http://localhost:8080/health` in the browser.
+- **What I learned:** `localhost` means our own computer, and our backend now receives real web requests on port `8080` and sends back `"Payment backend is running!"`.
+- **What is next:** Check if Docker is installed so we can run a PostgreSQL database to store payments safely.
+
+## Step 7: Check Docker installation
+- **What we did:** Ran `docker --version` in the terminal and saw Docker `29.9.3` is installed.
+- **What I learned:** A database (like PostgreSQL) saves payment records permanently, and Docker runs programs inside neat boxes called containers so we do not have to install PostgreSQL manually.
+- **What is next:** Make sure Docker is running and start a PostgreSQL database container using Docker.
+
+## Step 8: Create `docker-compose.yml` for PostgreSQL
+- **What we did:** Created `docker-compose.yml` in the main project folder with settings for PostgreSQL 16 (`payments_db`, `payments_user`, `payments_password`, port `5432`, and a storage volume).
+- **What I learned:** `docker-compose.yml` acts like a recipe card for Docker, and a volume keeps database data safe even when the container restarts.
+- **What is next:** Start the PostgreSQL container using `docker compose up -d`.
+
+## Step 9: Start PostgreSQL with Docker
+- **What we did:** Ran `docker compose up -d`. Docker downloaded `postgres:16`, created the `payments-platform_postgres_data` volume, and started the `payments-postgres` container.
+- **What I learned:** A Docker volume acts like a safe storage locker outside the container, and `-d` runs the container quietly in the background.
+- **What is next:** Add Spring Data JPA and PostgreSQL Driver to `pom.xml` so our Spring Boot app can talk to PostgreSQL.
+
+## Step 10: Add Spring Data JPA and PostgreSQL Driver to `pom.xml`
+- **What we did:** Added `spring-boot-starter-data-jpa` and `postgresql` to `pom.xml` and reloaded Maven in IntelliJ.
+- **What I learned:** Spring Data JPA translates Java objects to database tables, and the PostgreSQL driver connects Java to PostgreSQL.
+- **What is next:** Add the PostgreSQL address, username, and password to `application.properties` and verify the app connects to PostgreSQL.
+
+## Step 11: Configure PostgreSQL connection in `application.properties`
+- **What we did:** Added the database URL (`jdbc:postgresql://localhost:5432/payments_db`), username, password, and JPA/Hibernate settings to `src/main/resources/application.properties`.
+- **What I learned:** `application.properties` is the app's settings notebook, and `ddl-auto=update` lets Hibernate build tables from our Java code.
+- **What is next:** Run the Spring Boot app to verify it connects to our Docker PostgreSQL database cleanly.
+
+## Step 12: Connect Spring Boot to PostgreSQL in Docker
+- **What we did:** Moved Docker PostgreSQL's port to `5433` (avoiding a clash with Windows PostgreSQL on `5432`), set the app's default timezone to `UTC` in `DemoApplication.java`, and ran the app.
+- **What I learned:** Two databases cannot share the same port (`5432`), and `HikariPool-1 - Start completed` confirms Spring Boot connected to PostgreSQL `16.16`.
+- **What is next:** Create our `PaymentStatus` list (`CREATED`, `PROCESSING`, `SUCCEEDED`, `FAILED`) and our `Payment` database table class.
+
+## Step 13: Create `PaymentStatus.java` enum
+- **What we did:** Created `PaymentStatus.java` with the four allowed statuses: `CREATED`, `PROCESSING`, `SUCCEEDED`, and `FAILED`.
+- **What I learned:** An `enum` is a fixed list of allowed choices so typos or invalid statuses cannot happen.
+- **What is next:** Create `Payment.java` so PostgreSQL builds a `payments` table to store each payment.
+
+## Step 14: Create `Payment.java` entity
+- **What we did:** Created `Payment.java` with `id` (UUID), `amount` (in smallest currency units like cents/paise), `currency` (3-letter code), `status` (`PaymentStatus`), `createdAt`, and `updatedAt`, and verified it compiles with `.\mvnw.cmd compile`.
+- **What I learned:** `@Entity` and `@Table(name = "payments")` tell Hibernate to turn this Java class into a database table, `@Enumerated(EnumType.STRING)` stores status names as readable text, and `@PrePersist`/`@PreUpdate` automatically stamp creation and update times.
+- **What is next:** Start Docker PostgreSQL (`docker compose up -d`) and run the app to see Hibernate create the `payments` table, or create `PaymentRepository.java` to save and fetch payments.
