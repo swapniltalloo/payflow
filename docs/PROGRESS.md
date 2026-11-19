@@ -69,3 +69,18 @@
 - **What we did:** Created `Payment.java` with `id` (UUID), `amount` (in smallest currency units like cents/paise), `currency` (3-letter code), `status` (`PaymentStatus`), `createdAt`, and `updatedAt`, and verified it compiles with `.\mvnw.cmd compile`.
 - **What I learned:** `@Entity` and `@Table(name = "payments")` tell Hibernate to turn this Java class into a database table, `@Enumerated(EnumType.STRING)` stores status names as readable text, and `@PrePersist`/`@PreUpdate` automatically stamp creation and update times.
 - **What is next:** Start Docker PostgreSQL (`docker compose up -d`) and run the app to see Hibernate create the `payments` table, or create `PaymentRepository.java` to save and fetch payments.
+
+## Step 15: Create `PaymentRepository.java` and auto-create `payments` table
+- **What we did:** Updated `PaymentRepository.java` to `interface PaymentRepository extends JpaRepository<Payment, UUID>`, ran the Spring Boot app in IntelliJ, and verified in PostgreSQL (`\d payments`) that Hibernate created the `payments` table.
+- **What I learned:** A Spring Data JPA `Repository` is just an interface—Spring builds the SQL implementation automatically at startup, and Hibernate (`ddl-auto=update`) translated `Payment.java` into a real PostgreSQL table with a primary key and status check constraint.
+- **What is next:** Create our first payment API endpoints (`POST /payments` to save a payment and `GET /payments` / `GET /payments/{id}` to read payments from PostgreSQL).
+
+## Step 16: Create `CreatePaymentRequest.java` and `PaymentController.java`
+- **What we did:** Created `CreatePaymentRequest.java` (a Java `record` for `amount` and `currency`) and `PaymentController.java` with `POST /payments`, `GET /payments`, and `GET /payments/{id}`, and verified compilation with `.\mvnw.cmd compile`.
+- **What I learned:** A request DTO (`CreatePaymentRequest`) keeps callers from setting internal fields like `id` or `status`, `@RequestBody` reads JSON into Java, `@PathVariable` reads the `{id}` from the URL, and `ResponseStatusException` returns clean `400` / `404` HTTP errors.
+- **What is next:** Restart the Spring Boot app and test `POST /payments` and `GET /payments` to save and read a real payment in PostgreSQL.
+
+## Step 17: Save and inspect a real payment in PostgreSQL
+- **What we did:** Sent a `POST /payments` request (`amount: 250`, `currency: "INR"`) and confirmed the saved row (`0eb69a4a-06f4-4de8-bed7-69acf66349eb`, status `CREATED`) directly in PostgreSQL using `psql`.
+- **What I learned:** Our full flow works end to end—JSON hits `PaymentController`, Hibernate writes a row into the `payments` table in PostgreSQL with an auto-generated UUID and UTC timestamps, and `psql` lets us inspect the stored data.
+- **What is next:** Create `PaymentService.java` to handle payment processing and status transitions (`CREATED` -> `PROCESSING` -> `SUCCEEDED` / `FAILED`).
