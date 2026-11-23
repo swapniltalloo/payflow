@@ -84,3 +84,8 @@
 - **What we did:** Sent a `POST /payments` request (`amount: 250`, `currency: "INR"`) and confirmed the saved row (`0eb69a4a-06f4-4de8-bed7-69acf66349eb`, status `CREATED`) directly in PostgreSQL using `psql`.
 - **What I learned:** Our full flow works end to end—JSON hits `PaymentController`, Hibernate writes a row into the `payments` table in PostgreSQL with an auto-generated UUID and UTC timestamps, and `psql` lets us inspect the stored data.
 - **What is next:** Create `PaymentService.java` to handle payment processing and status transitions (`CREATED` -> `PROCESSING` -> `SUCCEEDED` / `FAILED`).
+
+## Step 18: Create `PaymentService.java` and add payment processing
+- **What we did:** Created `PaymentService.java` with validation, read methods, and `processPayment` (`CREATED` -> `PROCESSING` -> `SUCCEEDED` / `FAILED`), updated `PaymentController.java` to delegate to `PaymentService` and expose `POST /payments/{id}/process`, and verified compilation with `.\mvnw.cmd compile`.
+- **What I learned:** A `@Service` class keeps business rules (like only allowing `CREATED` payments to be processed and returning `409 Conflict` otherwise) separate from HTTP routing in `@RestController`, and `@Transactional` wraps database updates safely.
+- **What is next:** Add idempotency key support (`Idempotency-Key` header on `POST /payments`) so network retries never create duplicate payments.

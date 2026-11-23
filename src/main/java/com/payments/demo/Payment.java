@@ -32,6 +32,9 @@ public class Payment {
     @Column(nullable = false)
     private PaymentStatus status;
 
+    @Column(unique = true)
+    private String idempotencyKey;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -42,8 +45,13 @@ public class Payment {
     }
 
     public Payment(Long amount, String currency) {
+        this(amount, currency, null);
+    }
+
+    public Payment(Long amount, String currency, String idempotencyKey) {
         this.amount = amount;
         this.currency = currency;
+        this.idempotencyKey = idempotencyKey;
         this.status = PaymentStatus.CREATED;
     }
 
@@ -88,6 +96,10 @@ public class Payment {
 
     public void setStatus(PaymentStatus status) {
         this.status = status;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
     }
 
     public Instant getCreatedAt() {

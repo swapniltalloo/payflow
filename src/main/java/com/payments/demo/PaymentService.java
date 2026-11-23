@@ -7,6 +7,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -19,7 +20,7 @@ public class PaymentService {
     }
 
     @Transactional
-    public Payment createPayment(CreatePaymentRequest request) {
+    public Payment createPayment(CreatePaymentRequest request, String idempotencyKey) {
         if (request == null || request.amount() == null || request.amount() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amount must be greater than 0");
         }
@@ -29,7 +30,24 @@ public class PaymentService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "currency must be a 3-letter code");
         }
 
-        Payment payment = new Payment(request.amount(), currency.toUpperCase(Locale.ROOT));
+        String normalizedCurrency = currency.toUpperCase(Locale.ROOT);
+        String normalizedKey = (idempotencyKey == null || idempotencyKey.isBlank()) ? null : idempotencyKey.trim();
+
+        if (normalizedKey != null) {
+            Optional<Payment> existing = paymentRepository.findByIdempotencyKey(normalizedKey);
+            if (existing.isPresent()) {
+                Payment saved = existing.get();
+                if (!saved.getAmount().equals(request.amount()) || !saved.getCurrency().equals(normalizedCurrency)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Idempotency-Key already used for a different payment"
+                    );
+                }
+                return saved;
+            }
+        }
+
+        Payment payment = new Payment(request.amount(), normalizedCurrency, normalizedKey);
         return paymentRepository.save(payment);
     }
 

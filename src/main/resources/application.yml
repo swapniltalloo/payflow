@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: payflow
+  datasource:
+    url: jdbc:postgresql://localhost:5433/payments_db
+    username: payments_user
+    password: payments_password
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+  flyway:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
