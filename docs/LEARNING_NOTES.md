@@ -1,0 +1,10 @@
+# Learning Notes
+
+## Phase 0: Foundations
+- **Flyway & `ddl-auto: validate`:** Flyway runs versioned SQL files (`V1__...sql`, `V2__...sql`) in order and stores checksums in `flyway_schema_history`. Never edit an already-applied migration—create a new `V<n>` file instead. Hibernate's `validate` mode checks that `@Entity` mappings match PostgreSQL without altering tables.
+- **YAML vs `.properties` precedence:** Spring Boot parses indented YAML only in `.yml`/`.yaml` files, and stale `target/classes/application.properties` files can silently override `application.yml` until `mvnw clean` clears `target/`.
+- **Spring Boot Actuator:** `/actuator/health` probes live dependencies (like PostgreSQL via JDBC `isValid()`), `diskSpace`, `livenessState`, and `readinessState`.
+- **Docker Compose Healthchecks:** `Up` only means a container's main process started; `(healthy)` means the probe (`pg_isready`, `redis-cli ping`, `kafka-topics.sh`) succeeded.
+- **Kafka KRaft Listeners:** In combined `broker,controller` mode, both `PLAINTEXT` and `CONTROLLER` listeners must have routable addresses in `KAFKA_ADVERTISED_LISTENERS` (not `0.0.0.0`).
+- **Testcontainers 2.0 & `@ServiceConnection`:** In Spring Boot 4.2 / Testcontainers 2.0, PostgreSQL lives in `testcontainers-postgresql` (`org.testcontainers.postgresql.PostgreSQLContainer`, non-generic), and `@ServiceConnection` auto-wires JDBC settings so tests run against disposable containers instead of the dev DB.
+- **Test JVM Timezone:** Because JUnit tests do not execute `main(...)`, `TimeZone.setDefault(...)` in `main` does not apply to tests; configuring `maven-surefire-plugin` (`-Duser.timezone=UTC`) and a test-class `static` block covers both Maven/CI and IntelliJ runs.
