@@ -1,5 +1,6 @@
-package com.payments.demo;
+package com.payments.demo.payment.domain;
 
+import com.payments.demo.common.exception.InvalidPaymentStateException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -10,10 +11,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Persistent payment aggregate stored in the {@code payments} table.
+ */
 @Entity
 @Table(name = "payments")
 public class Payment {
@@ -34,6 +39,10 @@ public class Payment {
 
     @Column(unique = true)
     private String idempotencyKey;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -70,6 +79,18 @@ public class Payment {
         this.updatedAt = Instant.now();
     }
 
+    /**
+     * Transitions the payment to {@code target} if allowed by {@link PaymentStatus}.
+     */
+    public void transitionTo(PaymentStatus target) {
+        if (!this.status.canTransitionTo(target)) {
+            throw new InvalidPaymentStateException(
+                    "Cannot transition payment from " + this.status + " to " + target
+            );
+        }
+        this.status = target;
+    }
+
     public UUID getId() {
         return id;
     }
@@ -78,28 +99,20 @@ public class Payment {
         return amount;
     }
 
-    public void setAmount(Long amount) {
-        this.amount = amount;
-    }
-
     public String getCurrency() {
         return currency;
-    }
-
-    public void setCurrency(String currency) {
-        this.currency = currency;
     }
 
     public PaymentStatus getStatus() {
         return status;
     }
 
-    public void setStatus(PaymentStatus status) {
-        this.status = status;
-    }
-
     public String getIdempotencyKey() {
         return idempotencyKey;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Instant getCreatedAt() {

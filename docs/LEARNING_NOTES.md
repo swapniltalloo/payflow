@@ -8,3 +8,9 @@
 - **Kafka KRaft Listeners:** In combined `broker,controller` mode, both `PLAINTEXT` and `CONTROLLER` listeners must have routable addresses in `KAFKA_ADVERTISED_LISTENERS` (not `0.0.0.0`).
 - **Testcontainers 2.0 & `@ServiceConnection`:** In Spring Boot 4.2 / Testcontainers 2.0, PostgreSQL lives in `testcontainers-postgresql` (`org.testcontainers.postgresql.PostgreSQLContainer`, non-generic), and `@ServiceConnection` auto-wires JDBC settings so tests run against disposable containers instead of the dev DB.
 - **Test JVM Timezone:** Because JUnit tests do not execute `main(...)`, `TimeZone.setDefault(...)` in `main` does not apply to tests; configuring `maven-surefire-plugin` (`-Duser.timezone=UTC`) and a test-class `static` block covers both Maven/CI and IntelliJ runs.
+
+## Phase 1: Modular Monolith & Hardened Payment Core
+- **Domain Modules (`common` + `payment`):** Splitting `api`, `service`, and `domain` under feature packages keeps HTTP DTOs (`PaymentResponse`), validation, and `@Entity` invariants cleanly separated while staying in one Spring Boot deployable.
+- **`@RestControllerAdvice` & `ApiError`:** Centralizing exception mapping produces consistent JSON error payloads (`400` with `fieldErrors`, `404`, `409`) without repeating `ResponseStatusException` across services.
+- **Optimistic Locking (`@Version`):** Adding a `version` column (`V3`) lets Hibernate reject concurrent updates to the same `Payment` row with `ObjectOptimisticLockingFailureException` (`409 Conflict`) instead of silently overwriting.
+- **Concurrency-Safe Idempotency:** If two parallel `POST /payments` requests race on the same `Idempotency-Key`, catching `DataIntegrityViolationException` after `TransactionOperations` rolls back lets the service re-query the winning row in a fresh transaction without hitting PostgreSQL's `current transaction is aborted` state.

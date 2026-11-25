@@ -89,3 +89,20 @@
 - **What we did:** Created `PaymentService.java` with validation, read methods, and `processPayment` (`CREATED` -> `PROCESSING` -> `SUCCEEDED` / `FAILED`), updated `PaymentController.java` to delegate to `PaymentService` and expose `POST /payments/{id}/process`, and verified compilation with `.\mvnw.cmd compile`.
 - **What I learned:** A `@Service` class keeps business rules (like only allowing `CREATED` payments to be processed and returning `409 Conflict` otherwise) separate from HTTP routing in `@RestController`, and `@Transactional` wraps database updates safely.
 - **What is next:** Add idempotency key support (`Idempotency-Key` header on `POST /payments`) so network retries never create duplicate payments.
+
+## Step 19: Phase 1 — Modular Monolith, Validation, Error Handling & Concurrency Hardening
+- **What we did:**
+  - Reorganized `com.payments.demo` into domain modules: `common.api` (`HealthController`, `ApiError`, `GlobalExceptionHandler`), `common.exception` (`ResourceNotFoundException`, `InvalidPaymentStateException`, `IdempotencyConflictException`), and `payment.{api,domain,service}`.
+  - Added `spring-boot-starter-validation` with Jakarta Bean Validation on `CreatePaymentRequest` and added `PaymentResponse` / `CreatePaymentResult` DTOs (`201 Created` + `Location` on new payments, `200 OK` on idempotent replay), plus optional `?status=` filtering on `GET /payments`.
+  - Hardened `PaymentStatus` transitions (`canTransitionTo` + `Payment.transitionTo`), added `@Version` optimistic locking and a `status` index via `V3__add_payment_version_and_status_index.sql`, and made `PaymentService.createPayment` concurrency-safe on `DataIntegrityViolationException` using `TransactionOperations`.
+  - Added `PaymentTest`, `PaymentServiceTest`, `PaymentControllerTest` (`17/17` passing), and `PaymentIntegrationTest` (`@SpringBootTest` + Testcontainers).
+- **What I learned:** Separating API DTOs, domain state-machine rules, and `@RestControllerAdvice` error mapping keeps controllers thin; handling unique-key races outside a rolled-back transaction prevents PostgreSQL aborted-transaction errors.
+- **What is next:** Start Docker Desktop to run the full Testcontainers suite (`.\mvnw.cmd test`) including `PaymentIntegrationTest` and `DemoApplicationTests`, then move on to the next domain module (e.g., `merchant` or `refund`).
+
+## Step 20: Align Phase 1 with `/api/v1`, Pagination, 6-State Machine & Complete 3-Layer Verification
+- **What we did:**
+  - Added `V4__expand_payment_status_check.sql` and expanded `PaymentStatus` to 6 states (`CREATED`, `PROCESSING`, `SUCCEEDED`, `FAILED`, `PARTIALLY_REFUNDED`, `REFUNDED`).
+  - Updated `PaymentController` to `/api/v1/payments` and added `Pageable` + `?status=` filtering via `PaymentRepository` and `PaymentService`.
+  - Updated `PaymentTest` to test all 36 `(from, to)` state pairs, updated `PaymentServiceTest`, `PaymentControllerTest`, and `PaymentIntegrationTest`, and ran all 53 tests (`.\mvnw.cmd test`), manual `Invoke-WebRequest`/`psql` checks, and break-it checks, recording observed outputs in `TESTING.md`.
+- **What I learned:** Parameterized exhaustive tests catch illegal state-machine transitions across every enum pair, and Flyway check-constraint migrations (`V4`) keep PostgreSQL constraints aligned with domain enums under `ddl-auto: validate`.
+- **What is next:** Add `README.md` (with Phase 0 & Phase 1 checked off) if not yet committed, then start **Phase 2: Security** (`merchant` / JWT, hashed API keys, roles, rate limiting, and append-only audit log).

@@ -23,3 +23,7 @@
 ## ADR-006: Explicit UTC Timezone in App and Tests
 - **Decision:** Set JVM default timezone to `UTC` in `DemoApplication.main`, `maven-surefire-plugin` (`-Duser.timezone=UTC`), and `DemoApplicationTests` (`static` block).
 - **Reason:** JUnit/Surefire skips `main(...)`, leaving Windows hosts in `Asia/Calcutta`, which PostgreSQL 16 rejects as an invalid `TimeZone` startup parameter.
+
+## ADR-007: Standardized API Errors & Optimistic Locking
+- **Decision:** Return a uniform `ApiError` payload from `@RestControllerAdvice` (`GlobalExceptionHandler`), expose `PaymentResponse` DTOs instead of JPA entities, and add `@Version` (`V3__add_payment_version_and_status_index.sql`) on `Payment`.
+- **Reason:** Keeps error contracts consistent across validation, missing resources, and conflicts, prevents entity schema leakage, and guards against concurrent double-processing without pessimistic database locks.
