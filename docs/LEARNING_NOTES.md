@@ -14,3 +14,10 @@
 - **`@RestControllerAdvice` & `ApiError`:** Centralizing exception mapping produces consistent JSON error payloads (`400` with `fieldErrors`, `404`, `409`) without repeating `ResponseStatusException` across services.
 - **Optimistic Locking (`@Version`):** Adding a `version` column (`V3`) lets Hibernate reject concurrent updates to the same `Payment` row with `ObjectOptimisticLockingFailureException` (`409 Conflict`) instead of silently overwriting.
 - **Concurrency-Safe Idempotency:** If two parallel `POST /payments` requests race on the same `Idempotency-Key`, catching `DataIntegrityViolationException` after `TransactionOperations` rolls back lets the service re-query the winning row in a fresh transaction without hitting PostgreSQL's `current transaction is aborted` state.
+
+## Phase 2: Security, Isolation & Auditability
+- **Hashed API Keys vs Passwords:** User passwords use slow salted `BCrypt`, while high-entropy random API keys use `SHA-256` (`key_hash` + `key_prefix`) so lookups stay O(1) indexed and raw keys are shown only once at creation.
+- **`404` vs `403` for Tenant Isolation:** Scoping queries by `findByIdAndMerchantId(id, merchantId)` returns `404` on another tenant's UUID so attackers cannot probe whether an ID exists.
+- **`@ConditionalOnBean` Ordering Pitfall:** Spring Boot processes `@Component` classes before auto-configuration beans like `StringRedisTemplate`; injecting `ObjectProvider<StringRedisTemplate>` avoids silently disabling Redis-backed components while keeping `@WebMvcTest` slices decoupled.
+- **Atomic Redis Rate Limiting (Lua):** Running `INCR` + `EXPIRE` in one Redis Lua script guarantees a key never gets stuck without a TTL if a crash occurs mid-request.
+- **Database-Enforced Append-Only Audit Logs:** `Propagation.MANDATORY` guarantees audit writes share the payment transaction, and a PostgreSQL `BEFORE UPDATE OR DELETE` trigger blocks tampering at the DB layer.

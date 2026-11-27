@@ -7,12 +7,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PaymentTest {
+
+    private static final UUID MERCHANT_ID = UUID.randomUUID();
 
     private static final Map<PaymentStatus, Set<PaymentStatus>> ALLOWED_TRANSITIONS = Map.of(
             PaymentStatus.CREATED, Set.of(PaymentStatus.PROCESSING),
@@ -47,7 +50,7 @@ class PaymentTest {
     }
 
     private Payment paymentInState(PaymentStatus target) {
-        Payment payment = new Payment(1000L, "INR");
+        Payment payment = new Payment(MERCHANT_ID, 1000L, "INR");
         switch (target) {
             case CREATED -> { }
             case PROCESSING -> payment.transitionTo(PaymentStatus.PROCESSING);

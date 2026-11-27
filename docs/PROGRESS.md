@@ -106,3 +106,13 @@
   - Updated `PaymentTest` to test all 36 `(from, to)` state pairs, updated `PaymentServiceTest`, `PaymentControllerTest`, and `PaymentIntegrationTest`, and ran all 53 tests (`.\mvnw.cmd test`), manual `Invoke-WebRequest`/`psql` checks, and break-it checks, recording observed outputs in `TESTING.md`.
 - **What I learned:** Parameterized exhaustive tests catch illegal state-machine transitions across every enum pair, and Flyway check-constraint migrations (`V4`) keep PostgreSQL constraints aligned with domain enums under `ddl-auto: validate`.
 - **What is next:** Add `README.md` (with Phase 0 & Phase 1 checked off) if not yet committed, then start **Phase 2: Security** (`merchant` / JWT, hashed API keys, roles, rate limiting, and append-only audit log).
+
+## Step 21: Phase 2 — Security, Merchant Isolation, Redis Rate Limiting & Append-Only Audit Log
+- **What we did:**
+  - Added `spring-boot-starter-security`, `spring-boot-starter-data-redis`, `jjwt`, and `spring-boot-starter-security-test` in `pom.xml`.
+  - Added Flyway migrations `V5` (`merchants`, `api_keys`), `V6` (`payments.merchant_id` + per-merchant partial unique idempotency index), and `V7` (`audit_logs` + `prevent_audit_log_mutation()` trigger).
+  - Built `merchant` (`AuthController`, `ApiKeyController`, `MerchantAuthService`, `ApiKeyHasher`), `audit` (`AuditService`, `AuditLogController`), and `common.security` (`SecurityConfig`, `JwtService`, `JwtAndApiKeyAuthenticationFilter`, `FixedWindowRedisRateLimiter`, `RateLimitFilter`).
+  - Scoped all `PaymentService` / `PaymentRepository` operations to `merchantId` with transactional `AuditService.record(...)` writes.
+  - Verified all 57 tests (`.\mvnw.cmd test` with Testcontainers Postgres 16 + Redis 7), live API/DB checks, and break-it checks (`401`, `403`, cross-tenant `404`, `429`, revoked key, DB trigger rejection) in `TESTING.md`.
+- **What I learned:** Combining `JwtAndApiKeyAuthenticationFilter`, `ObjectProvider`-injected Redis Lua rate limiting, composite per-merchant unique constraints, and `Propagation.MANDATORY` audit writes enforces authentication, tenant isolation, and tamper-evident auditing end to end.
+- **What is next:** Commit & push Phase 2 (and optionally add `README.md`), then start **Phase 3: Gateway Adapter & Webhooks** (signature verification and raw event storage).

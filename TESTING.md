@@ -62,3 +62,32 @@ Each phase is complete only after verifying:
 - **Validation rejection (`400 Bad Request`):** `POST /api/v1/payments` with `{"amount":-5,"currency":"US"}` → `HTTP 400`, `"message":"Validation failed"`, `fieldErrors: {"currency":"currency must be a 3-letter ISO code","amount":"amount must be greater than 0"}`.
 - **Idempotency mismatch (`409 Conflict`):** `POST /api/v1/payments` reusing `manual-p1-verify-20261210155807` with `{"amount":1000,"currency":"INR"}` → `HTTP 409`, `"message":"Idempotency-Key already used for a different payment"`.
 - **Illegal state transition (`409 Conflict`):** `POST /api/v1/payments/ba62a8c6-d95a-4374-b0e9-92ea6fd8fb1a/process` on `SUCCEEDED` payment → `HTTP 409`, `"message":"Cannot transition payment from SUCCEEDED to PROCESSING"`.
+
+---
+
+## Phase 2: Security, Merchant Isolation, Rate Limiting & Append-Only Audit Log
+
+### 1. Automated tests
+- **Command:** `.\mvnw.cmd test`
+- **Observed:** `Tests run: 57, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`) against Testcontainers `postgres:16` + `redis:7-alpine`, including:
+  - `DemoApplicationTests`: 1 (Flyway `V1`–`V7`, Hibernate `ddl-auto: validate`, Redis)
+  - `PaymentIntegrationTest`: 1 (authenticated JWT payment lifecycle, per-merchant idempotency, `@Version`, transactional `audit_logs`, 7 applied Flyway migrations)
+  - `SecurityAndIsolationIntegrationTest`: 1 (unauthenticated `401`, hashed `X-API-Key` creation/auth/revocation, cross-merchant idempotency independence, cross-tenant `404` isolation, RBAC `MERCHANT` vs `AUDITOR` `403`, and DB trigger rejecting `UPDATE`/`DELETE` on `audit_logs`)
+  - `RateLimitIntegrationTest`: 1 (Redis Lua fixed-window limit returning `X-RateLimit-Limit: 3`, `X-RateLimit-Remaining`, and `429 Too Many Requests` + `Retry-After` on the 4th request)
+  - `PaymentControllerTest`: 9, `PaymentServiceTest`: 8, `PaymentTest`: 36
+
+### 2. Manual proof
+- **Auth & API key lifecycle:**
+  - `POST /api/v1/auth/register` and `POST /api/v1/auth/login` issued JWTs; `POST /api/v1/api-keys` returned `keyPrefix = pf_test_47b0` and one-time raw key (`id = 1582d4c1-8ad0-4c74-ae94-6614cc81f07a`).
+  - `POST /api/v1/payments` with `X-API-Key` → `HTTP 201`, `X-RateLimit-Limit: 60`, `X-RateLimit-Remaining: 58`, `id = 781de060-fc5a-46ae-ae3d-c21468a5c67d`.
+  - `DELETE /api/v1/api-keys/1582d4c1-8ad0-4c74-ae94-6614cc81f07a` → `HTTP 204`.
+- **Database inspection (`psql`):**
+  - `flyway_schema_history`: versions `1`–`7` (`V5` merchants/api_keys, `V6` payment `merchant_id`, `V7` `audit_logs`) all `success = t`.
+  - `audit_logs`: recorded `MERCHANT_REGISTERED`, `API_KEY_CREATED`, `PAYMENT_CREATED`, and `API_KEY_REVOKED`.
+
+### 3. Break it on purpose
+- **Unauthenticated request:** `GET /api/v1/payments` without credentials → `HTTP 401`.
+- **Cross-merchant ID guessing:** Merchant B calling `GET /api/v1/payments/781de060-fc5a-46ae-ae3d-c21468a5c67d` → `HTTP 404` (no data leak).
+- **RBAC privilege boundary:** `MERCHANT` calling `GET /api/v1/audit-logs` → `HTTP 403`.
+- **Revoked API key reuse:** `GET /api/v1/payments` with revoked `X-API-Key` → `HTTP 401`.
+- **Append-only audit tamper check (`psql`):** `UPDATE audit_logs SET action = 'TAMPERED';` → rejected by trigger `prevent_audit_log_mutation()` (`ERROR: audit_logs is append-only: UPDATE is not allowed`).

@@ -27,6 +27,9 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Column(name = "merchant_id", nullable = false, updatable = false)
+    private UUID merchantId;
+
     @Column(nullable = false)
     private Long amount;
 
@@ -53,11 +56,12 @@ public class Payment {
     protected Payment() {
     }
 
-    public Payment(Long amount, String currency) {
-        this(amount, currency, null);
+    public Payment(UUID merchantId, Long amount, String currency) {
+        this(merchantId, amount, currency, null);
     }
 
-    public Payment(Long amount, String currency, String idempotencyKey) {
+    public Payment(UUID merchantId, Long amount, String currency, String idempotencyKey) {
+        this.merchantId = merchantId;
         this.amount = amount;
         this.currency = currency;
         this.idempotencyKey = idempotencyKey;
@@ -93,6 +97,10 @@ public class Payment {
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getMerchantId() {
+        return merchantId;
     }
 
     public Long getAmount() {

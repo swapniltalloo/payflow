@@ -27,3 +27,15 @@
 ## ADR-007: Standardized API Errors & Optimistic Locking
 - **Decision:** Return a uniform `ApiError` payload from `@RestControllerAdvice` (`GlobalExceptionHandler`), expose `PaymentResponse` DTOs instead of JPA entities, and add `@Version` (`V3__add_payment_version_and_status_index.sql`) on `Payment`.
 - **Reason:** Keeps error contracts consistent across validation, missing resources, and conflicts, prevents entity schema leakage, and guards against concurrent double-processing without pessimistic database locks.
+
+## ADR-008: Stateless JWT + SHA-256 Hashed API Keys
+- **Decision:** Support both short-lived HMAC-SHA256 JWTs (`Authorization: Bearer`) and high-entropy `pf_test_...` API keys (`X-API-Key`) stored only as SHA-256 hashes + 12-char prefixes (`V5`).
+- **Reason:** Raw API keys have 128+ bits of `SecureRandom` entropy so fast SHA-256 lookup is safe, prevents raw secrets from persisting in the database, and allows instant revocation while JWT handles interactive login sessions.
+
+## ADR-009: Merchant Isolation via `404` & Per-Merchant Idempotency
+- **Decision:** Scope all payment queries and `(merchant_id, idempotency_key)` uniqueness (`V6`) to the authenticated `merchantId`, returning `404 Not Found` when a merchant requests another merchant's payment ID.
+- **Reason:** Returning `404` instead of `403` prevents cross-tenant payment ID enumeration, and composite uniqueness lets different merchants reuse the same idempotency key independently.
+
+## ADR-010: Append-Only Audit Log Enforced in Transaction & Database
+- **Decision:** Write `AuditLog` entries using `Propagation.MANDATORY` inside the business transaction and enforce immutability with a PostgreSQL `BEFORE UPDATE OR DELETE` trigger (`V7`).
+- **Reason:** Guarantees audit trails stay atomic with state mutations and cannot be silently altered or deleted even by direct SQL.

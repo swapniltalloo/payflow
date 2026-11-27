@@ -1,5 +1,6 @@
 package com.payments.demo.common.api;
 
+import com.payments.demo.common.exception.DuplicateEmailException;
 import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
@@ -8,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -31,12 +34,32 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
-    @ExceptionHandler({InvalidPaymentStateException.class, IdempotencyConflictException.class})
+    @ExceptionHandler({
+            InvalidPaymentStateException.class,
+            IdempotencyConflictException.class,
+            DuplicateEmailException.class
+    })
     public ResponseEntity<ApiError> handleConflict(
             RuntimeException ex,
             HttpServletRequest request
     ) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(BadCredentialsException.class)
+    public ResponseEntity<ApiError> handleBadCredentials(
+            BadCredentialsException ex,
+            HttpServletRequest request
+    ) {
+        return build(HttpStatus.UNAUTHORIZED, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiError> handleAccessDenied(
+            AccessDeniedException ex,
+            HttpServletRequest request
+    ) {
+        return build(HttpStatus.FORBIDDEN, "Access denied", request);
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)

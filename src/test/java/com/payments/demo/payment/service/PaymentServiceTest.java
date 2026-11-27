@@ -1,8 +1,10 @@
 package com.payments.demo.payment.service;
 
+import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
+import com.payments.demo.common.security.MerchantPrincipal;
 import com.payments.demo.payment.api.CreatePaymentRequest;
 import com.payments.demo.payment.api.PaymentResponse;
 import com.payments.demo.payment.domain.Payment;
@@ -28,33 +30,48 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
 
+    private static final UUID MERCHANT_ID = UUID.randomUUID();
+    private static final MerchantPrincipal PRINCIPAL =
+            new MerchantPrincipal(MERCHANT_ID, "merchant@test.com", "MERCHANT");
+
     @Mock
     private PaymentRepository paymentRepository;
+
+    @Mock
+    private AuditService auditService;
 
     private PaymentService paymentService;
 
     @BeforeEach
     void setUp() {
-        paymentService = new PaymentService(paymentRepository, TransactionOperations.withoutTransaction());
+        paymentService = new PaymentService(
+                paymentRepository,
+                TransactionOperations.withoutTransaction(),
+                auditService
+        );
     }
 
     @Test
-    void createPaymentNormalizesCurrencyAndKey() {
-        when(paymentRepository.findByIdempotencyKey("key-1")).thenReturn(Optional.empty());
+    void createPaymentNormalizesCurrencyKeyAndRecordsAudit() {
+        when(paymentRepository.findByMerchantIdAndIdempotencyKey(MERCHANT_ID, "key-1"))
+                .thenReturn(Optional.empty());
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         CreatePaymentResult result = paymentService.createPayment(
+                PRINCIPAL,
                 new CreatePaymentRequest(49900L, " inr "),
                 "  key-1  "
         );
 
         assertThat(result.created()).isTrue();
+        assertThat(result.payment().merchantId()).isEqualTo(MERCHANT_ID);
         assertThat(result.payment().currency()).isEqualTo("INR");
         assertThat(result.payment().idempotencyKey()).isEqualTo("key-1");
         assertThat(result.payment().status()).isEqualTo(PaymentStatus.CREATED);
@@ -62,14 +79,26 @@ class PaymentServiceTest {
         ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
         verify(paymentRepository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getAmount()).isEqualTo(49900L);
+        verify(auditService).record(
+                eq(MERCHANT_ID),
+                eq("MERCHANT"),
+                eq("PAYMENT_CREATED"),
+                eq("PAYMENT"),
+                any(),
+                eq(null),
+                any(),
+                eq(null)
+        );
     }
 
     @Test
     void createPaymentReplaysExistingWhenPayloadMatches() {
-        Payment existing = new Payment(2500L, "USD", "key-replay");
-        when(paymentRepository.findByIdempotencyKey("key-replay")).thenReturn(Optional.of(existing));
+        Payment existing = new Payment(MERCHANT_ID, 2500L, "USD", "key-replay");
+        when(paymentRepository.findByMerchantIdAndIdempotencyKey(MERCHANT_ID, "key-replay"))
+                .thenReturn(Optional.of(existing));
 
         CreatePaymentResult result = paymentService.createPayment(
+                PRINCIPAL,
                 new CreatePaymentRequest(2500L, "usd"),
                 "key-replay"
         );
@@ -81,10 +110,12 @@ class PaymentServiceTest {
 
     @Test
     void createPaymentThrowsConflictWhenIdempotencyKeyReusedWithDifferentPayload() {
-        Payment existing = new Payment(2500L, "USD", "key-conflict");
-        when(paymentRepository.findByIdempotencyKey("key-conflict")).thenReturn(Optional.of(existing));
+        Payment existing = new Payment(MERCHANT_ID, 2500L, "USD", "key-conflict");
+        when(paymentRepository.findByMerchantIdAndIdempotencyKey(MERCHANT_ID, "key-conflict"))
+                .thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> paymentService.createPayment(
+                PRINCIPAL,
                 new CreatePaymentRequest(9999L, "USD"),
                 "key-conflict"
         )).isInstanceOf(IdempotencyConflictException.class);
@@ -92,14 +123,15 @@ class PaymentServiceTest {
 
     @Test
     void createPaymentRecoversFromConcurrentUniqueKeyInsert() {
-        Payment winner = new Payment(1500L, "EUR", "race-key");
-        when(paymentRepository.findByIdempotencyKey("race-key"))
+        Payment winner = new Payment(MERCHANT_ID, 1500L, "EUR", "race-key");
+        when(paymentRepository.findByMerchantIdAndIdempotencyKey(MERCHANT_ID, "race-key"))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(winner));
         when(paymentRepository.saveAndFlush(any(Payment.class)))
                 .thenThrow(new DataIntegrityViolationException("duplicate key"));
 
         CreatePaymentResult result = paymentService.createPayment(
+                PRINCIPAL,
                 new CreatePaymentRequest(1500L, "eur"),
                 "race-key"
         );
@@ -109,47 +141,57 @@ class PaymentServiceTest {
     }
 
     @Test
-    void processPaymentTransitionsSucceededAndFailed() {
+    void processPaymentTransitionsAndRecordsAudit() {
         UUID id = UUID.randomUUID();
-        Payment payment = new Payment(1000L, "INR");
-        when(paymentRepository.findById(id)).thenReturn(Optional.of(payment));
+        Payment payment = new Payment(MERCHANT_ID, 1000L, "INR");
+        when(paymentRepository.findByIdAndMerchantId(id, MERCHANT_ID)).thenReturn(Optional.of(payment));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        PaymentResponse response = paymentService.processPayment(id, true);
+        PaymentResponse response = paymentService.processPayment(PRINCIPAL, id, true);
 
         assertThat(response.status()).isEqualTo(PaymentStatus.FAILED);
+        verify(auditService).record(
+                eq(MERCHANT_ID),
+                eq("MERCHANT"),
+                eq("PAYMENT_PROCESSED"),
+                eq("PAYMENT"),
+                any(),
+                eq("CREATED"),
+                eq("FAILED"),
+                eq("Simulated failure")
+        );
     }
 
     @Test
     void processPaymentRejectsAlreadyProcessedPayment() {
         UUID id = UUID.randomUUID();
-        Payment payment = new Payment(1000L, "INR");
+        Payment payment = new Payment(MERCHANT_ID, 1000L, "INR");
         payment.transitionTo(PaymentStatus.PROCESSING);
         payment.transitionTo(PaymentStatus.SUCCEEDED);
-        when(paymentRepository.findById(id)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdAndMerchantId(id, MERCHANT_ID)).thenReturn(Optional.of(payment));
 
-        assertThatThrownBy(() -> paymentService.processPayment(id, false))
+        assertThatThrownBy(() -> paymentService.processPayment(PRINCIPAL, id, false))
                 .isInstanceOf(InvalidPaymentStateException.class);
     }
 
     @Test
-    void getPaymentByIdThrowsNotFoundWhenMissing() {
+    void getPaymentByIdThrowsNotFoundWhenMissingOrDifferentMerchant() {
         UUID id = UUID.randomUUID();
-        when(paymentRepository.findById(id)).thenReturn(Optional.empty());
+        when(paymentRepository.findByIdAndMerchantId(id, MERCHANT_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> paymentService.getPaymentById(id))
+        assertThatThrownBy(() -> paymentService.getPaymentById(PRINCIPAL, id))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
-    void getPaymentsFiltersByStatusWhenProvided() {
+    void getPaymentsFiltersByMerchantAndStatus() {
         Pageable pageable = PageRequest.of(0, 20);
-        when(paymentRepository.findAllByStatus(PaymentStatus.SUCCEEDED, pageable))
-                .thenReturn(new PageImpl<>(List.of(new Payment(500L, "INR"))));
+        when(paymentRepository.findAllByMerchantIdAndStatus(MERCHANT_ID, PaymentStatus.SUCCEEDED, pageable))
+                .thenReturn(new PageImpl<>(List.of(new Payment(MERCHANT_ID, 500L, "INR"))));
 
-        Page<PaymentResponse> responses = paymentService.getPayments(PaymentStatus.SUCCEEDED, pageable);
+        Page<PaymentResponse> responses = paymentService.getPayments(PRINCIPAL, PaymentStatus.SUCCEEDED, pageable);
 
         assertThat(responses.getContent()).hasSize(1);
-        verify(paymentRepository).findAllByStatus(PaymentStatus.SUCCEEDED, pageable);
+        verify(paymentRepository).findAllByMerchantIdAndStatus(MERCHANT_ID, PaymentStatus.SUCCEEDED, pageable);
     }
 }

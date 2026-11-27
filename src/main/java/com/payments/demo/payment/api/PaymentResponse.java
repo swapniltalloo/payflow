@@ -11,6 +11,7 @@ import java.util.UUID;
  */
 public record PaymentResponse(
         UUID id,
+        UUID merchantId,
         Long amount,
         String currency,
         PaymentStatus status,
@@ -21,6 +22,7 @@ public record PaymentResponse(
     public static PaymentResponse from(Payment payment) {
         return new PaymentResponse(
                 payment.getId(),
+                payment.getMerchantId(),
                 payment.getAmount(),
                 payment.getCurrency(),
                 payment.getStatus(),

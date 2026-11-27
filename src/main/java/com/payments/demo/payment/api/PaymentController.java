@@ -1,5 +1,6 @@
 package com.payments.demo.payment.api;
 
+import com.payments.demo.common.security.MerchantPrincipal;
 import com.payments.demo.payment.domain.PaymentStatus;
 import com.payments.demo.payment.service.CreatePaymentResult;
 import com.payments.demo.payment.service.PaymentService;
@@ -9,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,7 +24,7 @@ import java.net.URI;
 import java.util.UUID;
 
 /**
- * REST endpoints for creating, reading, and processing payments.
+ * REST endpoints for creating, reading, and processing payments scoped to the authenticated merchant.
  */
 @RestController
 @RequestMapping("/api/v1/payments")
@@ -36,10 +38,11 @@ public class PaymentController {
 
     @PostMapping
     public ResponseEntity<PaymentResponse> createPayment(
+            @AuthenticationPrincipal MerchantPrincipal principal,
             @Valid @RequestBody CreatePaymentRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
-        CreatePaymentResult result = paymentService.createPayment(request, idempotencyKey);
+        CreatePaymentResult result = paymentService.createPayment(principal, request, idempotencyKey);
         if (result.created()) {
             URI location = URI.create("/api/v1/payments/" + result.payment().id());
             return ResponseEntity.created(location).body(result.payment());
@@ -49,23 +52,28 @@ public class PaymentController {
 
     @GetMapping
     public Page<PaymentResponse> getPayments(
+            @AuthenticationPrincipal MerchantPrincipal principal,
             @RequestParam(required = false) PaymentStatus status,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
             Pageable pageable
     ) {
-        return paymentService.getPayments(status, pageable);
+        return paymentService.getPayments(principal, status, pageable);
     }
 
     @GetMapping("/{id}")
-    public PaymentResponse getPaymentById(@PathVariable UUID id) {
-        return paymentService.getPaymentById(id);
+    public PaymentResponse getPaymentById(
+            @AuthenticationPrincipal MerchantPrincipal principal,
+            @PathVariable UUID id
+    ) {
+        return paymentService.getPaymentById(principal, id);
     }
 
     @PostMapping("/{id}/process")
     public PaymentResponse processPayment(
+            @AuthenticationPrincipal MerchantPrincipal principal,
             @PathVariable UUID id,
             @RequestParam(defaultValue = "false") boolean simulateFailure
     ) {
-        return paymentService.processPayment(id, simulateFailure);
+        return paymentService.processPayment(principal, id, simulateFailure);
     }
 }
