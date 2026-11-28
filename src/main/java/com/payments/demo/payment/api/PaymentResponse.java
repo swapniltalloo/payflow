@@ -16,9 +16,24 @@ public record PaymentResponse(
         String currency,
         PaymentStatus status,
         String idempotencyKey,
+        String gateway,
+        String gatewayOrderId,
         Instant createdAt,
         Instant updatedAt
 ) {
+    public PaymentResponse(
+            UUID id,
+            UUID merchantId,
+            Long amount,
+            String currency,
+            PaymentStatus status,
+            String idempotencyKey,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this(id, merchantId, amount, currency, status, idempotencyKey, null, null, createdAt, updatedAt);
+    }
+
     public static PaymentResponse from(Payment payment) {
         return new PaymentResponse(
                 payment.getId(),
@@ -27,6 +42,8 @@ public record PaymentResponse(
                 payment.getCurrency(),
                 payment.getStatus(),
                 payment.getIdempotencyKey(),
+                payment.getGateway(),
+                payment.getGatewayOrderId(),
                 payment.getCreatedAt(),
                 payment.getUpdatedAt()
         );

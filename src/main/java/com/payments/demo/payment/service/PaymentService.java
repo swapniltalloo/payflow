@@ -2,6 +2,7 @@ package com.payments.demo.payment.service;
 
 import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.IdempotencyConflictException;
+import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
 import com.payments.demo.common.security.MerchantPrincipal;
 import com.payments.demo.payment.api.CreatePaymentRequest;
@@ -9,6 +10,9 @@ import com.payments.demo.payment.api.PaymentResponse;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
 import com.payments.demo.payment.domain.PaymentStatus;
+import com.payments.demo.payment.gateway.GatewayOrderRequest;
+import com.payments.demo.payment.gateway.GatewayOrderResult;
+import com.payments.demo.payment.gateway.PaymentGateway;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -29,15 +33,18 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final TransactionOperations transactionOperations;
     private final AuditService auditService;
+    private final PaymentGateway paymentGateway;
 
     public PaymentService(
             PaymentRepository paymentRepository,
             TransactionOperations transactionOperations,
-            AuditService auditService
+            AuditService auditService,
+            PaymentGateway paymentGateway
     ) {
         this.paymentRepository = paymentRepository;
         this.transactionOperations = transactionOperations;
         this.auditService = auditService;
+        this.paymentGateway = paymentGateway;
     }
 
     /**
@@ -110,6 +117,46 @@ public class PaymentService {
     @Transactional(readOnly = true)
     public PaymentResponse getPaymentById(MerchantPrincipal principal, UUID id) {
         return PaymentResponse.from(findPaymentOrThrow(principal.merchantId(), id));
+    }
+
+    /**
+     * Creates an order at the external payment gateway outside any DB transaction, then marks the
+     * payment {@code PROCESSING} and records an audit entry atomically.
+     */
+    public PaymentResponse initiatePayment(MerchantPrincipal principal, UUID id) {
+        UUID merchantId = principal.merchantId();
+        Payment initial = findPaymentOrThrow(merchantId, id);
+        if (!initial.getStatus().canTransitionTo(PaymentStatus.PROCESSING)) {
+            throw new InvalidPaymentStateException(
+                    "Cannot transition payment from " + initial.getStatus() + " to " + PaymentStatus.PROCESSING
+            );
+        }
+
+        // External gateway calls must run outside any database transaction to avoid holding locks.
+        GatewayOrderResult order = paymentGateway.createOrder(
+                new GatewayOrderRequest(initial.getId(), initial.getAmount(), initial.getCurrency())
+        );
+
+        Payment updated = transactionOperations.execute(status -> {
+            Payment payment = findPaymentOrThrow(merchantId, id);
+            PaymentStatus previousStatus = payment.getStatus();
+            payment.transitionTo(PaymentStatus.PROCESSING);
+            payment.assignGatewayOrder(order.gateway(), order.gatewayOrderId());
+            Payment saved = paymentRepository.save(payment);
+
+            auditService.record(
+                    merchantId,
+                    principal.role(),
+                    "PAYMENT_INITIATED",
+                    "PAYMENT",
+                    saved.getId(),
+                    previousStatus.name(),
+                    saved.getStatus().name(),
+                    "gateway=" + order.gateway() + ",gatewayOrderId=" + order.gatewayOrderId()
+            );
+            return saved;
+        });
+        return PaymentResponse.from(updated);
     }
 
     @Transactional

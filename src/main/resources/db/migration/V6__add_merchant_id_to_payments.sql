@@ -1,4 +1,4 @@
-git push origin mainALTER TABLE payments
+ALTER TABLE payments
     ADD COLUMN merchant_id UUID;
 
 INSERT INTO merchants (id, name, email, password_hash, role, active, created_at, updated_at)

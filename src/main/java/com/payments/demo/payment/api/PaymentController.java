@@ -68,6 +68,14 @@ public class PaymentController {
         return paymentService.getPaymentById(principal, id);
     }
 
+    @PostMapping("/{id}/initiate")
+    public PaymentResponse initiatePayment(
+            @AuthenticationPrincipal MerchantPrincipal principal,
+            @PathVariable UUID id
+    ) {
+        return paymentService.initiatePayment(principal, id);
+    }
+
     @PostMapping("/{id}/process")
     public PaymentResponse processPayment(
             @AuthenticationPrincipal MerchantPrincipal principal,

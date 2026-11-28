@@ -43,6 +43,12 @@ public class Payment {
     @Column(unique = true)
     private String idempotencyKey;
 
+    @Column(length = 50)
+    private String gateway;
+
+    @Column(name = "gateway_order_id")
+    private String gatewayOrderId;
+
     @Version
     @Column(nullable = false)
     private Long version;
@@ -95,6 +101,14 @@ public class Payment {
         this.status = target;
     }
 
+    /**
+     * Records the external gateway and order identifier assigned during payment initiation.
+     */
+    public void assignGatewayOrder(String gateway, String gatewayOrderId) {
+        this.gateway = gateway;
+        this.gatewayOrderId = gatewayOrderId;
+    }
+
     public UUID getId() {
         return id;
     }
@@ -117,6 +131,14 @@ public class Payment {
 
     public String getIdempotencyKey() {
         return idempotencyKey;
+    }
+
+    public String getGateway() {
+        return gateway;
+    }
+
+    public String getGatewayOrderId() {
+        return gatewayOrderId;
     }
 
     public Long getVersion() {

@@ -19,4 +19,6 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     Page<Payment> findAllByMerchantId(UUID merchantId, Pageable pageable);
 
     Page<Payment> findAllByMerchantIdAndStatus(UUID merchantId, PaymentStatus status, Pageable pageable);
+
+    Optional<Payment> findByGatewayAndGatewayOrderId(String gateway, String gatewayOrderId);
 }

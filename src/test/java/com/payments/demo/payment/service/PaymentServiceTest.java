@@ -10,6 +10,7 @@ import com.payments.demo.payment.api.PaymentResponse;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
 import com.payments.demo.payment.domain.PaymentStatus;
+import com.payments.demo.payment.gateway.MockGatewayAdapter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,7 +55,8 @@ class PaymentServiceTest {
         paymentService = new PaymentService(
                 paymentRepository,
                 TransactionOperations.withoutTransaction(),
-                auditService
+                auditService,
+                new MockGatewayAdapter()
         );
     }
 
