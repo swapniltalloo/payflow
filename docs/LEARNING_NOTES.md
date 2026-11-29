@@ -21,3 +21,9 @@
 - **`@ConditionalOnBean` Ordering Pitfall:** Spring Boot processes `@Component` classes before auto-configuration beans like `StringRedisTemplate`; injecting `ObjectProvider<StringRedisTemplate>` avoids silently disabling Redis-backed components while keeping `@WebMvcTest` slices decoupled.
 - **Atomic Redis Rate Limiting (Lua):** Running `INCR` + `EXPIRE` in one Redis Lua script guarantees a key never gets stuck without a TTL if a crash occurs mid-request.
 - **Database-Enforced Append-Only Audit Logs:** `Propagation.MANDATORY` guarantees audit writes share the payment transaction, and a PostgreSQL `BEFORE UPDATE OR DELETE` trigger blocks tampering at the DB layer.
+
+## Phase 3: Gateway Adapter & Webhooks
+- **No External Calls Inside DB Transactions:** `PaymentService.initiatePayment` checks the state first, calls `PaymentGateway.createOrder` without an open DB transaction, and then opens a short `TransactionOperations` block to transition `CREATED -> PROCESSING`, save `gateway_order_id`, and write the audit log.
+- **Raw-Body HMAC Verification (`MessageDigest.isEqual`):** `WebhookController` accepts `@RequestBody String rawBody` (never re-serializing a DTO) and `WebhookSignatureVerifier` compares `HmacSHA256` digests in constant time to prevent timing attacks.
+- **Separate Transactions for Raw Event Storage vs Payment Mutation:** Saving `WebhookEvent` (`RECEIVED`) in TX 1 before applying the payment transition in TX 2 guarantees that unknown orders or illegal state transitions (`FAILED` webhook rows) still leave a permanent forensic record instead of disappearing in a rollback.
+- **Avoid Hardcoding Total Migration Counts in Feature Tests:** Checking `>= currentVersion` and `failed == 0` in `flyway_schema_history` keeps earlier integration tests green when new migrations (`V8+`) are added.

@@ -10,7 +10,10 @@ import com.payments.demo.payment.api.PaymentResponse;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
 import com.payments.demo.payment.domain.PaymentStatus;
+import com.payments.demo.payment.gateway.GatewayOrderRequest;
+import com.payments.demo.payment.gateway.GatewayOrderResult;
 import com.payments.demo.payment.gateway.MockGatewayAdapter;
+import com.payments.demo.payment.gateway.PaymentGateway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,7 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -195,5 +200,48 @@ class PaymentServiceTest {
 
         assertThat(responses.getContent()).hasSize(1);
         verify(paymentRepository).findAllByMerchantIdAndStatus(MERCHANT_ID, PaymentStatus.SUCCEEDED, pageable);
+    }
+
+    @Test
+    void initiatePaymentCallsGatewayTransitionsToProcessingAndRecordsAudit() {
+        UUID id = UUID.randomUUID();
+        Payment payment = new Payment(MERCHANT_ID, 49900L, "INR");
+        when(paymentRepository.findByIdAndMerchantId(id, MERCHANT_ID)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PaymentResponse response = paymentService.initiatePayment(PRINCIPAL, id);
+
+        assertThat(response.status()).isEqualTo(PaymentStatus.PROCESSING);
+        assertThat(response.gateway()).isEqualTo("mock");
+        assertThat(response.gatewayOrderId()).startsWith("gw_ord_");
+        verify(auditService).record(
+                eq(MERCHANT_ID),
+                eq("MERCHANT"),
+                eq("PAYMENT_INITIATED"),
+                eq("PAYMENT"),
+                any(),
+                eq("CREATED"),
+                eq("PROCESSING"),
+                any()
+        );
+    }
+
+    @Test
+    void initiatePaymentRejectsNonCreatedPaymentBeforeCallingGateway() {
+        PaymentGateway spyGateway = mock(PaymentGateway.class);
+        PaymentService serviceWithSpyGateway = new PaymentService(
+                paymentRepository,
+                TransactionOperations.withoutTransaction(),
+                auditService,
+                spyGateway
+        );
+        UUID id = UUID.randomUUID();
+        Payment payment = new Payment(MERCHANT_ID, 49900L, "INR");
+        payment.transitionTo(PaymentStatus.PROCESSING);
+        when(paymentRepository.findByIdAndMerchantId(id, MERCHANT_ID)).thenReturn(Optional.of(payment));
+
+        assertThatThrownBy(() -> serviceWithSpyGateway.initiatePayment(PRINCIPAL, id))
+                .isInstanceOf(InvalidPaymentStateException.class);
+        verifyNoInteractions(spyGateway);
     }
 }

@@ -91,3 +91,33 @@ Each phase is complete only after verifying:
 - **RBAC privilege boundary:** `MERCHANT` calling `GET /api/v1/audit-logs` → `HTTP 403`.
 - **Revoked API key reuse:** `GET /api/v1/payments` with revoked `X-API-Key` → `HTTP 401`.
 - **Append-only audit tamper check (`psql`):** `UPDATE audit_logs SET action = 'TAMPERED';` → rejected by trigger `prevent_audit_log_mutation()` (`ERROR: audit_logs is append-only: UPDATE is not allowed`).
+
+---
+
+## Phase 3: Gateway Adapter & Webhooks
+
+### 1. Automated tests
+- **Command:** `.\mvnw.cmd test`
+- **Observed:** `Tests run: 72, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`) against Testcontainers `postgres:16` + `redis:7-alpine`, including:
+  - `DemoApplicationTests`: 1 (Flyway `V1`–`V8`, Hibernate `ddl-auto: validate`, Redis)
+  - `PaymentIntegrationTest`: 1 (authenticated lifecycle + `flyway_schema_history` >= 8 checks)
+  - `WebhookIntegrationTest`: 1 (create -> `/initiate` -> `409` re-initiate -> forged `401` -> signed `payment.succeeded` `200 PROCESSED` -> replay `duplicate=true` -> signed `payment.failed` after `SUCCEEDED` kept as `FAILED` event without mutating payment -> `audit_logs` check)
+  - `WebhookControllerTest`: 3 (`@WebMvcTest` verifying unauthenticated `POST /api/v1/webhooks/mock` reachability, `401` invalid signature, `400` bad payload/gateway)
+  - `WebhookServiceTest`: 6 (HMAC verification + `PROCESSED`, duplicate recovery, concurrent race recovery, `IGNORED`, illegal state `FAILED`, malformed JSON)
+  - `WebhookSignatureVerifierTest`: 3 (raw hex + `sha256=` prefix, tampered payload rejection, unknown gateway)
+  - `PaymentControllerTest`: 9, `PaymentServiceTest`: 10 (`+2` initiate tests), `PaymentTest`: 36, `SecurityAndIsolationIntegrationTest`: 1, `RateLimitIntegrationTest`: 1
+
+### 2. Manual proof
+- **Live lifecycle (`2026-12-12`, packaged app + Docker Postgres/Redis/Kafka):**
+  - `POST /api/v1/payments` (`Idempotency-Key: manual-p3-20261212172152`, `amount: 55500`) → `HTTP 201`, `id = 3865dea4-3c22-4682-82cc-e2d5598b8be2`, `status = CREATED`.
+  - `POST /api/v1/payments/3865dea4-3c22-4682-82cc-e2d5598b8be2/initiate` → `HTTP 200`, `status = PROCESSING`, `gateway = mock`, `gatewayOrderId = gw_ord_ab4f9957dbe84f85a0f92b699c7e4298`.
+  - Signed `POST /api/v1/webhooks/mock` (`eventId = evt_manual_ok_20261212172152`, `eventType = payment.succeeded`) → `HTTP 200`, `status = PROCESSED`, `duplicate = false`.
+- **Database inspection (`psql`):**
+  - `flyway_schema_history`: versions `1`–`8` (`V8` `add gateway and webhook events`) all `success = t`.
+  - `payments`: `id = 3865dea4-3c22-4682-82cc-e2d5598b8be2`, `status = SUCCEEDED`, `gateway = mock`, `version = 2`.
+  - `audit_logs`: `PAYMENT_CREATED` (`MERCHANT`), `PAYMENT_INITIATED` (`MERCHANT`: `CREATED` → `PROCESSING`), `PAYMENT_WEBHOOK_SUCCEEDED` (`GATEWAY`: `PROCESSING` → `SUCCEEDED`).
+
+### 3. Break it on purpose
+- **Forged signature:** `POST /api/v1/webhooks/mock` with `X-Webhook-Signature: forged123` → `HTTP 401`, `"message":"Invalid webhook signature"`, no row written to `webhook_events`.
+- **Duplicate webhook replay:** Re-sending `evt_manual_ok_20261212172152` with valid signature → `HTTP 200`, `"duplicate":true`, `payments.version` stayed `2`.
+- **Illegal state transition via valid webhook:** Signed `evt_manual_bad_20261212172152` (`payment.failed`) after `SUCCEEDED` → `HTTP 200`, `"status":"FAILED"`; `payments` remained `SUCCEEDED` (`version = 2`), and `webhook_events` logged `failure_reason = Cannot transition payment from SUCCEEDED to FAILED`.

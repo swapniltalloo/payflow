@@ -166,6 +166,8 @@ class PaymentIntegrationTest {
         assertThat(paymentAudits).extracting(AuditLog::getAction)
                 .containsExactlyInAnyOrder("PAYMENT_CREATED", "PAYMENT_PROCESSED");
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class))
-                .isEqualTo(7);
+                .isGreaterThanOrEqualTo(8);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = false", Integer.class))
+                .isZero();
     }
 }

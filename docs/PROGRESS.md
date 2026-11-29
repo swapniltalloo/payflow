@@ -116,3 +116,12 @@
   - Verified all 57 tests (`.\mvnw.cmd test` with Testcontainers Postgres 16 + Redis 7), live API/DB checks, and break-it checks (`401`, `403`, cross-tenant `404`, `429`, revoked key, DB trigger rejection) in `TESTING.md`.
 - **What I learned:** Combining `JwtAndApiKeyAuthenticationFilter`, `ObjectProvider`-injected Redis Lua rate limiting, composite per-merchant unique constraints, and `Propagation.MANDATORY` audit writes enforces authentication, tenant isolation, and tamper-evident auditing end to end.
 - **What is next:** Commit & push Phase 2 (and optionally add `README.md`), then start **Phase 3: Gateway Adapter & Webhooks** (signature verification and raw event storage).
+
+## Step 22: Phase 3 — Gateway Adapter, Raw Webhooks & HMAC Verification
+- **What we did:**
+  - Fixed the accidental line-1 prefix typo in `V6__add_merchant_id_to_payments.sql` and added `V8__add_gateway_and_webhook_events.sql` (`payments.gateway`, `payments.gateway_order_id`, partial unique index, and `webhook_events` with `(gateway, event_id)` deduplication).
+  - Built outbound `payment.gateway` port (`PaymentGateway`, `GatewayOrderRequest`, `GatewayOrderResult`, `MockGatewayAdapter`) and `PaymentService.initiatePayment` / `POST /api/v1/payments/{id}/initiate` calling the gateway outside any DB transaction.
+  - Built `webhook` module (`WebhookSignatureVerifier` using constant-time `HmacSHA256` over the raw request body, `WebhookEvent`, `WebhookEventRepository`, `WebhookService`, `WebhookController` at `POST /api/v1/webhooks/{gateway}`) and allowed `POST /api/v1/webhooks/**` in `SecurityConfig`.
+  - Fixed `PaymentIntegrationTest`'s hardcoded migration count and added `WebhookSignatureVerifierTest`, `WebhookServiceTest`, `WebhookControllerTest`, `WebhookIntegrationTest`, and `PaymentServiceTest` initiate tests (`72/72` passing), plus live manual & break-it checks in `TESTING.md`.
+- **What I learned:** External gateway calls must run outside DB transactions; HMAC signatures must be verified over the untouched raw request body using `MessageDigest.isEqual`; storing raw `WebhookEvent` rows in a separate transaction preserves failure diagnostics even if payment state transitions are rejected.
+- **What is next:** Commit & push Phase 3, then start **Phase 4: Reliability** (transactional outbox, Kafka producer/consumer retries & DLQ, Resilience4j circuit breaker, ShedLock, and concurrency tests).

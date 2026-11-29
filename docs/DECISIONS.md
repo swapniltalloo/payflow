@@ -39,3 +39,7 @@
 ## ADR-010: Append-Only Audit Log Enforced in Transaction & Database
 - **Decision:** Write `AuditLog` entries using `Propagation.MANDATORY` inside the business transaction and enforce immutability with a PostgreSQL `BEFORE UPDATE OR DELETE` trigger (`V7`).
 - **Reason:** Guarantees audit trails stay atomic with state mutations and cannot be silently altered or deleted even by direct SQL.
+
+## ADR-011: Outbound Gateway Port & Separate Raw Webhook Storage Transaction
+- **Decision:** Abstract outbound gateway calls behind `PaymentGateway` (`MockGatewayAdapter` in test mode) called outside any DB transaction, and persist verified raw `WebhookEvent` rows (`V8`) in a separate transaction before applying payment state transitions.
+- **Reason:** Prevents holding database connections/locks during external HTTP latency and preserves raw signed webhook payloads (and failure reasons) even when a payment transition is rejected by the state machine.
