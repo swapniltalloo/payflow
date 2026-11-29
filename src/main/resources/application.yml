@@ -25,6 +25,9 @@ app:
       enabled: true
       max-requests: 60
       window-seconds: 60
+  webhooks:
+    secrets:
+      mock: ${MOCK_WEBHOOK_SECRET:payflow-dev-mock-webhook-secret-2026}
 
 management:
   endpoints:

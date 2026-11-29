@@ -3,7 +3,10 @@ package com.payments.demo.common.api;
 import com.payments.demo.common.exception.DuplicateEmailException;
 import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
+import com.payments.demo.common.exception.InvalidWebhookPayloadException;
+import com.payments.demo.common.exception.InvalidWebhookSignatureException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
+import com.payments.demo.common.exception.UnsupportedGatewayException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,12 +49,20 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
 
-    @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<ApiError> handleBadCredentials(
-            BadCredentialsException ex,
+    @ExceptionHandler({BadCredentialsException.class, InvalidWebhookSignatureException.class})
+    public ResponseEntity<ApiError> handleUnauthorized(
+            RuntimeException ex,
             HttpServletRequest request
     ) {
         return build(HttpStatus.UNAUTHORIZED, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler({UnsupportedGatewayException.class, InvalidWebhookPayloadException.class})
+    public ResponseEntity<ApiError> handleBadWebhookRequest(
+            RuntimeException ex,
+            HttpServletRequest request
+    ) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
