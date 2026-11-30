@@ -15,6 +15,15 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 2000
 
 app:
   security:
@@ -28,6 +37,12 @@ app:
   webhooks:
     secrets:
       mock: ${MOCK_WEBHOOK_SECRET:payflow-dev-mock-webhook-secret-2026}
+  outbox:
+    relay-enabled: ${OUTBOX_RELAY_ENABLED:true}
+    topic: payment.events
+    batch-size: 50
+    poll-interval-ms: 2000
+    max-retries: 5
 
 management:
   endpoints:

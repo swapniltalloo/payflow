@@ -3,6 +3,7 @@ package com.payments.demo.webhook.service;
 import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.InvalidWebhookPayloadException;
+import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
 import com.payments.demo.payment.domain.PaymentStatus;
@@ -16,7 +17,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,6 +35,7 @@ public class WebhookService {
     private final WebhookEventRepository webhookEventRepository;
     private final PaymentRepository paymentRepository;
     private final AuditService auditService;
+    private final OutboxService outboxService;
     private final TransactionOperations transactionOperations;
     private final ObjectMapper objectMapper;
 
@@ -40,6 +44,7 @@ public class WebhookService {
             WebhookEventRepository webhookEventRepository,
             PaymentRepository paymentRepository,
             AuditService auditService,
+            OutboxService outboxService,
             TransactionOperations transactionOperations,
             ObjectMapper objectMapper
     ) {
@@ -47,6 +52,7 @@ public class WebhookService {
         this.webhookEventRepository = webhookEventRepository;
         this.paymentRepository = paymentRepository;
         this.auditService = auditService;
+        this.outboxService = outboxService;
         this.transactionOperations = transactionOperations;
         this.objectMapper = objectMapper;
     }
@@ -140,6 +146,18 @@ public class WebhookService {
                         previousStatus.name(),
                         savedPayment.getStatus().name(),
                         "gateway=" + event.getGateway() + ",eventId=" + event.getEventId()
+                );
+                Map<String, Object> webhookData = new LinkedHashMap<>();
+                webhookData.put("paymentId", savedPayment.getId());
+                webhookData.put("merchantId", savedPayment.getMerchantId());
+                webhookData.put("gateway", event.getGateway());
+                webhookData.put("gatewayOrderId", savedPayment.getGatewayOrderId());
+                webhookData.put("status", savedPayment.getStatus().name());
+                outboxService.enqueue(
+                        "PAYMENT",
+                        savedPayment.getId(),
+                        "PAYMENT_" + savedPayment.getStatus().name(),
+                        webhookData
                 );
 
                 event.markProcessed(savedPayment.getId());

@@ -27,3 +27,9 @@
 - **Raw-Body HMAC Verification (`MessageDigest.isEqual`):** `WebhookController` accepts `@RequestBody String rawBody` (never re-serializing a DTO) and `WebhookSignatureVerifier` compares `HmacSHA256` digests in constant time to prevent timing attacks.
 - **Separate Transactions for Raw Event Storage vs Payment Mutation:** Saving `WebhookEvent` (`RECEIVED`) in TX 1 before applying the payment transition in TX 2 guarantees that unknown orders or illegal state transitions (`FAILED` webhook rows) still leave a permanent forensic record instead of disappearing in a rollback.
 - **Avoid Hardcoding Total Migration Counts in Feature Tests:** Checking `>= currentVersion` and `failed == 0` in `flyway_schema_history` keeps earlier integration tests green when new migrations (`V8+`) are added.
+
+## Phase 4 (Part 1): Transactional Outbox & Kafka
+- **Solving the Dual-Write Problem:** Updating PostgreSQL and calling Kafka separately risks losing events if Kafka is down or the app crashes in between. Enqueuing into `outbox_events` with `Propagation.MANDATORY` guarantees DB and event state commit or roll back together.
+- **Per-Payment Ordering via Kafka Partition Key:** Sending `kafkaTemplate.send(topic, aggregateId.toString(), payload)` routes all events for the same `paymentId` to the same Kafka partition in order (`PAYMENT_CREATED` → `PAYMENT_INITIATED` → `PAYMENT_SUCCEEDED`).
+- **Null-Safe Event Maps:** `Map.of(...)` throws `NullPointerException` on `null` values; using `LinkedHashMap` prevents unit-test or optional-field crashes when building outbox payloads.
+- **Testcontainers `apache/kafka:3.9.0` KRaft Fix:** Overriding `KAFKA_LISTENERS` (`CONTROLLER://127.0.0.1:9094`) and `KAFKA_CONTROLLER_QUORUM_VOTERS` (`1@127.0.0.1:9094`) avoids Kafka 3.9's `0.0.0.0` `advertised.listeners` startup rejection in `KafkaContainer`.

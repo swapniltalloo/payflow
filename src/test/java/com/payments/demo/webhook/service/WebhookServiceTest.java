@@ -2,6 +2,7 @@ package com.payments.demo.webhook.service;
 
 import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.InvalidWebhookPayloadException;
+import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
 import com.payments.demo.payment.domain.PaymentStatus;
@@ -45,6 +46,9 @@ class WebhookServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private OutboxService outboxService;
+
     private WebhookSignatureVerifier signatureVerifier;
     private WebhookService webhookService;
 
@@ -58,6 +62,7 @@ class WebhookServiceTest {
                 webhookEventRepository,
                 paymentRepository,
                 auditService,
+                outboxService,
                 TransactionOperations.withoutTransaction(),
                 new ObjectMapper()
         );

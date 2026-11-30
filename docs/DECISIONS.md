@@ -43,3 +43,7 @@
 ## ADR-011: Outbound Gateway Port & Separate Raw Webhook Storage Transaction
 - **Decision:** Abstract outbound gateway calls behind `PaymentGateway` (`MockGatewayAdapter` in test mode) called outside any DB transaction, and persist verified raw `WebhookEvent` rows (`V8`) in a separate transaction before applying payment state transitions.
 - **Reason:** Prevents holding database connections/locks during external HTTP latency and preserves raw signed webhook payloads (and failure reasons) even when a payment transition is rejected by the state machine.
+
+## ADR-012: Transactional Outbox (`V9`) for Reliable Kafka Publishing
+- **Decision:** Persist domain events into `outbox_events` (`Propagation.MANDATORY`) inside the same PostgreSQL transaction as payment/webhook mutations, and relay due `PENDING` rows asynchronously to Kafka (`payment.events`) keyed by `aggregateId` with exponential backoff retries.
+- **Reason:** Eliminates dual-write inconsistencies between PostgreSQL and Kafka, preserves per-payment ordering, and isolates `OutboxRelay` scheduling via `app.outbox.relay-enabled` so non-Kafka tests remain fast.

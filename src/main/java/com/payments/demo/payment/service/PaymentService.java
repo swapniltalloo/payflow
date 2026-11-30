@@ -5,6 +5,7 @@ import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
 import com.payments.demo.common.security.MerchantPrincipal;
+import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.api.CreatePaymentRequest;
 import com.payments.demo.payment.api.PaymentResponse;
 import com.payments.demo.payment.domain.Payment;
@@ -20,7 +21,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,17 +37,20 @@ public class PaymentService {
     private final TransactionOperations transactionOperations;
     private final AuditService auditService;
     private final PaymentGateway paymentGateway;
+    private final OutboxService outboxService;
 
     public PaymentService(
             PaymentRepository paymentRepository,
             TransactionOperations transactionOperations,
             AuditService auditService,
-            PaymentGateway paymentGateway
+            PaymentGateway paymentGateway,
+            OutboxService outboxService
     ) {
         this.paymentRepository = paymentRepository;
         this.transactionOperations = transactionOperations;
         this.auditService = auditService;
         this.paymentGateway = paymentGateway;
+        this.outboxService = outboxService;
     }
 
     /**
@@ -85,6 +91,18 @@ public class PaymentService {
                                 + ",currency=" + created.getCurrency()
                                 + ",status=" + created.getStatus(),
                         null
+                );
+                Map<String, Object> createdData = new LinkedHashMap<>();
+                createdData.put("paymentId", created.getId());
+                createdData.put("merchantId", merchantId);
+                createdData.put("amount", created.getAmount());
+                createdData.put("currency", created.getCurrency());
+                createdData.put("status", created.getStatus().name());
+                outboxService.enqueue(
+                        "PAYMENT",
+                        created.getId(),
+                        "PAYMENT_CREATED",
+                        createdData
                 );
                 return created;
             });
@@ -154,6 +172,18 @@ public class PaymentService {
                     saved.getStatus().name(),
                     "gateway=" + order.gateway() + ",gatewayOrderId=" + order.gatewayOrderId()
             );
+            Map<String, Object> initiatedData = new LinkedHashMap<>();
+            initiatedData.put("paymentId", saved.getId());
+            initiatedData.put("merchantId", merchantId);
+            initiatedData.put("gateway", order.gateway());
+            initiatedData.put("gatewayOrderId", order.gatewayOrderId());
+            initiatedData.put("status", saved.getStatus().name());
+            outboxService.enqueue(
+                    "PAYMENT",
+                    saved.getId(),
+                    "PAYMENT_INITIATED",
+                    initiatedData
+            );
             return saved;
         });
         return PaymentResponse.from(updated);
@@ -180,6 +210,18 @@ public class PaymentService {
                 previousStatus.name(),
                 saved.getStatus().name(),
                 simulateFailure ? "Simulated failure" : "Processed"
+        );
+        Map<String, Object> processedData = new LinkedHashMap<>();
+        processedData.put("paymentId", saved.getId());
+        processedData.put("merchantId", principal.merchantId());
+        processedData.put("amount", saved.getAmount());
+        processedData.put("currency", saved.getCurrency());
+        processedData.put("status", saved.getStatus().name());
+        outboxService.enqueue(
+                "PAYMENT",
+                saved.getId(),
+                "PAYMENT_" + saved.getStatus().name(),
+                processedData
         );
         return PaymentResponse.from(saved);
     }

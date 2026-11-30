@@ -5,6 +5,7 @@ import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
 import com.payments.demo.common.security.MerchantPrincipal;
+import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.api.CreatePaymentRequest;
 import com.payments.demo.payment.api.PaymentResponse;
 import com.payments.demo.payment.domain.Payment;
@@ -53,6 +54,9 @@ class PaymentServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private OutboxService outboxService;
+
     private PaymentService paymentService;
 
     @BeforeEach
@@ -61,7 +65,8 @@ class PaymentServiceTest {
                 paymentRepository,
                 TransactionOperations.withoutTransaction(),
                 auditService,
-                new MockGatewayAdapter()
+                new MockGatewayAdapter(),
+                outboxService
         );
     }
 
@@ -233,7 +238,8 @@ class PaymentServiceTest {
                 paymentRepository,
                 TransactionOperations.withoutTransaction(),
                 auditService,
-                spyGateway
+                spyGateway,
+                outboxService
         );
         UUID id = UUID.randomUUID();
         Payment payment = new Payment(MERCHANT_ID, 49900L, "INR");

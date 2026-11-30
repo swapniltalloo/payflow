@@ -125,3 +125,13 @@
   - Fixed `PaymentIntegrationTest`'s hardcoded migration count and added `WebhookSignatureVerifierTest`, `WebhookServiceTest`, `WebhookControllerTest`, `WebhookIntegrationTest`, and `PaymentServiceTest` initiate tests (`72/72` passing), plus live manual & break-it checks in `TESTING.md`.
 - **What I learned:** External gateway calls must run outside DB transactions; HMAC signatures must be verified over the untouched raw request body using `MessageDigest.isEqual`; storing raw `WebhookEvent` rows in a separate transaction preserves failure diagnostics even if payment state transitions are rejected.
 - **What is next:** Commit & push Phase 3, then start **Phase 4: Reliability** (transactional outbox, Kafka producer/consumer retries & DLQ, Resilience4j circuit breaker, ShedLock, and concurrency tests).
+
+## Step 23: Phase 4 (Part 1) — Transactional Outbox & Kafka Publisher
+- **What we did:**
+  - Added `spring-boot-starter-kafka`, `spring-boot-starter-kafka-test`, and `testcontainers-kafka` to `pom.xml`, configured idempotent Kafka producer settings (`acks: all`, `enable.idempotence: true`, `max.block.ms: 2000`) and `app.outbox.*` in `application.yml`, and disabled background polling by default in `src/test/resources/application.properties` (`app.outbox.relay-enabled=false`).
+  - Added `V9__create_outbox_events_table.sql` with a partial index on `PENDING` rows (`idx_outbox_events_pending`).
+  - Built `outbox` module (`OutboxEventStatus`, `OutboxEvent` with exponential backoff, `OutboxEventRepository`, `OutboxService` with `Propagation.MANDATORY`, and `OutboxRelay` publishing keyed by `aggregateId` to `payment.events`).
+  - Wired `OutboxService.enqueue(...)` atomically into `PaymentService` (`PAYMENT_CREATED`, `PAYMENT_INITIATED`, `PAYMENT_PROCESSED`) and `WebhookService` (`PAYMENT_SUCCEEDED`, `PAYMENT_FAILED`).
+  - Added `OutboxRelayTest` (2 unit tests) and `OutboxKafkaIntegrationTest` (Testcontainers Postgres + Redis + `apache/kafka:3.9.0`), passing all `75/75` tests (`.\mvnw.cmd test`).
+- **What I learned:** Never call Kafka directly inside a business method (dual-write problem); writing an outbox row in the same DB transaction (`Propagation.MANDATORY`) and relaying with `aggregateId` as the Kafka partition key guarantees zero lost events and strict per-payment message ordering.
+- **What is next:** Start **Day 2 (Phase 4 Part 2)**: Kafka consumer retries + Dead-Letter Topic (`payment.events.DLT`), Resilience4j circuit breaker, ShedLock, multi-threaded concurrency tests, and Kafka-down break-it verification.
