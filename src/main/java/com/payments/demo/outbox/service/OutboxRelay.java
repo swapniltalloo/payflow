@@ -3,12 +3,12 @@ package com.payments.demo.outbox.service;
 import com.payments.demo.outbox.domain.OutboxEvent;
 import com.payments.demo.outbox.domain.OutboxEventRepository;
 import com.payments.demo.outbox.domain.OutboxEventStatus;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
@@ -18,10 +18,10 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Polls due {@link OutboxEvent} rows and publishes them to Kafka with per-aggregate ordering.
+ * Polls due {@link OutboxEvent} rows under a distributed ShedLock and publishes them to Kafka
+ * with per-aggregate ordering.
  */
 @Component
-@EnableScheduling
 @ConditionalOnProperty(name = "app.outbox.relay-enabled", havingValue = "true", matchIfMissing = true)
 public class OutboxRelay {
 
@@ -48,6 +48,15 @@ public class OutboxRelay {
     }
 
     @Scheduled(fixedDelayString = "${app.outbox.poll-interval-ms:2000}")
+    @SchedulerLock(
+            name = "outbox_relay_publish",
+            lockAtMostFor = "${app.outbox.lock-at-most-for:PT30S}",
+            lockAtLeastFor = "${app.outbox.lock-at-least-for:PT0S}"
+    )
+    public void pollAndPublish() {
+        publishPendingBatch();
+    }
+
     public int publishPendingBatch() {
         List<OutboxEvent> dueEvents = outboxEventRepository
                 .findTop50ByStatusAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(

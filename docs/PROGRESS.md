@@ -135,3 +135,13 @@
   - Added `OutboxRelayTest` (2 unit tests) and `OutboxKafkaIntegrationTest` (Testcontainers Postgres + Redis + `apache/kafka:3.9.0`), passing all `75/75` tests (`.\mvnw.cmd test`).
 - **What I learned:** Never call Kafka directly inside a business method (dual-write problem); writing an outbox row in the same DB transaction (`Propagation.MANDATORY`) and relaying with `aggregateId` as the Kafka partition key guarantees zero lost events and strict per-payment message ordering.
 - **What is next:** Start **Day 2 (Phase 4 Part 2)**: Kafka consumer retries + Dead-Letter Topic (`payment.events.DLT`), Resilience4j circuit breaker, ShedLock, multi-threaded concurrency tests, and Kafka-down break-it verification.
+
+## Step 24: Phase 4 (Part 2) — Consumer Retries & DLT, Circuit Breaker, ShedLock & Concurrency Tests
+- **What we did:**
+  - Added `resilience4j-spring-boot4` (`2.4.0`), `spring-boot-starter-aspectj`, and `shedlock-spring` / `shedlock-provider-jdbc-template` (`7.9.0`) to `pom.xml`, plus `V10__create_shedlock_table.sql`.
+  - Built Kafka consumer reliability in `outbox.consumer` (`PaymentEventEnvelope`, `InvalidEventPayloadException`, `PaymentEventProcessor`, `KafkaConsumerConfig` declaring `payment.events` / `payment.events.DLT` and `DefaultErrorHandler` with `FixedBackOff` + `DeadLetterPublishingRecoverer`, and `PaymentEventConsumer`).
+  - Added `ResilientPaymentGateway` (`@Primary` wrapper around `MockGatewayAdapter` with `@CircuitBreaker(name = "paymentGateway")`), `GatewayUnavailableException`, `503 Service Unavailable` mapping in `GlobalExceptionHandler`, and Actuator circuit breaker health reporting.
+  - Added `ShedLockConfig` (`JdbcTemplateLockProvider.usingDbTime()`) and guarded `OutboxRelay.pollAndPublish()` with `@SchedulerLock(name = "outbox_relay_publish")`.
+  - Added `PaymentEventConsumerTest`, `PaymentEventConsumerIntegrationTest`, `GatewayCircuitBreakerIntegrationTest`, `ShedLockIntegrationTest`, `ConcurrencyIntegrationTest`, and `PaymentControllerTest` `503` coverage (`85/85` passing in `.\mvnw.cmd test`), plus live Docker Compose & Kafka-down break-it verification in `TESTING.md`.
+- **What I learned:** Wrapping `PaymentGateway` with a `@Primary` Resilience4j decorator keeps `PaymentService` unit tests clean while failing fast (`503`) during gateway outages; separating `DefaultErrorHandler` non-retryable payload exceptions from transient retries routes poison pills directly to `.DLT`; and ShedLock on a `void` `@Scheduled` wrapper avoids proxy unboxing errors when a lock is skipped.
+- **What is next:** Start **Phase 5: Refunds & Ledger** (double-entry accounting, partial/full refunds, `PARTIALLY_REFUNDED`/`REFUNDED` transitions, and reconciliation).

@@ -1,5 +1,6 @@
 package com.payments.demo.payment.api;
 
+import com.payments.demo.common.exception.GatewayUnavailableException;
 import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
@@ -195,5 +196,20 @@ class PaymentControllerTest {
         mockMvc.perform(post("/api/v1/payments/" + id + "/process").with(merchantAuth()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Payment was modified concurrently; please retry"));
+    }
+
+    @Test
+    void initiatePaymentReturns503WhenGatewayCircuitBreakerIsOpen() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(paymentService.initiatePayment(PRINCIPAL, id))
+                .thenThrow(new GatewayUnavailableException(
+                        "Payment gateway is temporarily unavailable (circuit breaker open)",
+                        new RuntimeException("OPEN")
+                ));
+
+        mockMvc.perform(post("/api/v1/payments/" + id + "/initiate").with(merchantAuth()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.message").value("Payment gateway is temporarily unavailable (circuit breaker open)"));
     }
 }

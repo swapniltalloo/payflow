@@ -47,3 +47,15 @@
 ## ADR-012: Transactional Outbox (`V9`) for Reliable Kafka Publishing
 - **Decision:** Persist domain events into `outbox_events` (`Propagation.MANDATORY`) inside the same PostgreSQL transaction as payment/webhook mutations, and relay due `PENDING` rows asynchronously to Kafka (`payment.events`) keyed by `aggregateId` with exponential backoff retries.
 - **Reason:** Eliminates dual-write inconsistencies between PostgreSQL and Kafka, preserves per-payment ordering, and isolates `OutboxRelay` scheduling via `app.outbox.relay-enabled` so non-Kafka tests remain fast.
+
+## ADR-013: Kafka Consumer Retries & Dead-Letter Topic (`payment.events.DLT`)
+- **Decision:** Configure Spring Kafka `DefaultErrorHandler` with `FixedBackOff` retries for transient failures and a `DeadLetterPublishingRecoverer` routing exhausted or `InvalidEventPayloadException` poison-pill records to `payment.events.DLT`.
+- **Reason:** Prevents poison pills or permanent downstream failures from blocking consumer partitions indefinitely while preserving failed payloads and exception headers for inspection and replay.
+
+## ADR-014: Resilience4j Circuit Breaker on Outbound Gateway Calls
+- **Decision:** Wrap `MockGatewayAdapter` behind a `@Primary` `ResilientPaymentGateway` annotated with `@CircuitBreaker(name = "paymentGateway")`, mapping `GatewayUnavailableException` to `HTTP 503` in `GlobalExceptionHandler`.
+- **Reason:** Fails fast when an upstream payment gateway degrades instead of piling up blocked request threads, while keeping the `PaymentGateway` interface unchanged for unit tests.
+
+## ADR-015: PostgreSQL ShedLock (`V10`) for Scheduled Outbox Relay
+- **Decision:** Coordinate `OutboxRelay.pollAndPublish()` with ShedLock (`JdbcTemplateLockProvider` using database time) backed by the `shedlock` table (`V10`).
+- **Reason:** Prevents multiple application instances from polling and publishing the same outbox batch concurrently without requiring extra coordination infrastructure beyond PostgreSQL.

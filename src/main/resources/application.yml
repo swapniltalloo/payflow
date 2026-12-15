@@ -24,6 +24,11 @@ spring:
       properties:
         enable.idempotence: true
         max.block.ms: 2000
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:payflow-event-consumer}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 app:
   security:
@@ -43,6 +48,27 @@ app:
     batch-size: 50
     poll-interval-ms: 2000
     max-retries: 5
+    lock-at-most-for: PT30S
+    lock-at-least-for: PT0S
+  kafka:
+    consumer-enabled: ${KAFKA_CONSUMER_ENABLED:true}
+    consumer-group: ${KAFKA_CONSUMER_GROUP:payflow-event-consumer}
+    retry:
+      max-retries: ${KAFKA_CONSUMER_MAX_RETRIES:3}
+      backoff-ms: ${KAFKA_CONSUMER_RETRY_BACKOFF_MS:500}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      paymentGateway:
+        registerHealthIndicator: true
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 5
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 2
+        automaticTransitionFromOpenToHalfOpenEnabled: true
 
 management:
   endpoints:
@@ -52,3 +78,6 @@ management:
   endpoint:
     health:
       show-details: always
+  health:
+    circuitbreakers:
+      enabled: true

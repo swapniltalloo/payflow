@@ -121,3 +121,34 @@ Each phase is complete only after verifying:
 - **Forged signature:** `POST /api/v1/webhooks/mock` with `X-Webhook-Signature: forged123` → `HTTP 401`, `"message":"Invalid webhook signature"`, no row written to `webhook_events`.
 - **Duplicate webhook replay:** Re-sending `evt_manual_ok_20261212172152` with valid signature → `HTTP 200`, `"duplicate":true`, `payments.version` stayed `2`.
 - **Illegal state transition via valid webhook:** Signed `evt_manual_bad_20261212172152` (`payment.failed`) after `SUCCEEDED` → `HTTP 200`, `"status":"FAILED"`; `payments` remained `SUCCEEDED` (`version = 2`), and `webhook_events` logged `failure_reason = Cannot transition payment from SUCCEEDED to FAILED`.
+
+---
+
+## Phase 4: Reliability (Transactional Outbox, Kafka Consumer & DLT, Circuit Breaker, ShedLock & Concurrency)
+
+### 1. Automated tests
+- **Command:** `.\mvnw.cmd test`
+- **Observed:** `Tests run: 85, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`) against Testcontainers `postgres:16`, `redis:7-alpine`, and `apache/kafka:3.9.0`, including:
+  - `OutboxRelayTest`: 2 (unit tests verifying `aggregateId` Kafka partition keying, `SENT` marking, exponential backoff, and `FAILED` transition at `maxRetries`)
+  - `PaymentEventConsumerTest`: 3 (unit tests verifying valid JSON envelope parsing, `InvalidEventPayloadException` on malformed/incomplete payloads, and `DLT` UTF-8 header extraction)
+  - `OutboxKafkaIntegrationTest`: 1 (atomic outbox writes for `PAYMENT_CREATED` → `PAYMENT_INITIATED` → `PAYMENT_SUCCEEDED` and ordered Kafka delivery keyed by `paymentId`)
+  - `PaymentEventConsumerIntegrationTest`: 1 (transient failure retried 2 times and recovered on attempt 3; permanent failure exhausted retries and routed to `payment.events.DLT`; poison-pill JSON routed straight to `payment.events.DLT` with `kafka_dlt-original-topic` header)
+  - `GatewayCircuitBreakerIntegrationTest`: 1 (5 consecutive gateway failures open `paymentGateway` circuit breaker, 6th `/initiate` fails fast with `HTTP 503` without calling `MockGatewayAdapter`, and `/actuator/health` reports `circuitBreakers.paymentGateway.state = OPEN`)
+  - `ShedLockIntegrationTest`: 1 (active `shedlock` row held by `node-2` causes `OutboxRelay.pollAndPublish()` to skip publishing; once expired, relay acquires lock and publishes to `SENT`)
+  - `ConcurrencyIntegrationTest`: 3 (8-thread parallel `Idempotency-Key` race yielding 1×`201` + 7×`200` and 1 payment/outbox row; 6-thread parallel `/initiate` race yielding 1×`200` + 5×`409`; 6-thread parallel duplicate webhook delivery yielding 1 non-duplicate + 5 `duplicate=true`)
+  - All Phase 0–3 tests (`DemoApplicationTests`, `PaymentIntegrationTest`, `WebhookIntegrationTest`, `SecurityAndIsolationIntegrationTest`, `RateLimitIntegrationTest`, `PaymentControllerTest` (+1 `503` test = 10), `PaymentServiceTest` (10), `WebhookControllerTest` (3), `WebhookServiceTest` (6), `WebhookSignatureVerifierTest` (3), `PaymentTest` (36))
+
+### 2. Manual proof
+- **Live lifecycle (`2026-12-15`, packaged JAR + Docker Compose Postgres/Redis/Kafka all `healthy`):**
+  - `GET /actuator/health` → `HTTP 200`, `"status":"UP"`, `"db":"UP"`, `"redis":"UP"`, `"circuitBreakers.paymentGateway.state":"CLOSED"`.
+  - `POST /api/v1/payments` (`45000 INR`), `POST /api/v1/payments/{id}/initiate`, and signed `POST /api/v1/webhooks/mock` (`evt_p4_20261215154746`, `payment.succeeded`) for payment `97273672-316f-49c8-8d9e-e41e39c7565e` → `PROCESSED`, `duplicate = false`.
+- **Database & consumer inspection (`psql` + app logs):**
+  - `flyway_schema_history`: versions `1`–`10` (`V9` `create outbox events table`, `V10` `create shedlock table`) all `success = t`.
+  - `outbox_events`: `PAYMENT_CREATED`, `PAYMENT_INITIATED`, and `PAYMENT_SUCCEEDED` all `status = SENT`, `retry_count = 0`.
+  - `shedlock`: row `outbox_relay_publish` recorded `locked_by = Swap`.
+  - App logs confirmed `PaymentEventProcessor` consumed all 3 ordered events from `payment.events`.
+
+### 3. Break it on purpose
+- **Kafka outage & automatic recovery (`docker compose stop kafka`):**
+  - Stopped `payments-kafka` and created payment `501b1ebc-ce73-4445-baa5-c1dc1038a356` (`99900 INR`) → API still returned `201 Created` cleanly; `outbox_events` recorded `status = PENDING`, `retry_count = 1`, `last_error = Send failed...`.
+  - Restarted `payments-kafka` (`docker compose start kafka`) → `OutboxRelay` automatically retried (`retry_count = 2`), marked `status = SENT`, and `PaymentEventProcessor` logged receipt of `PAYMENT_CREATED` for `501b1ebc-ce73-4445-baa5-c1dc1038a356`.

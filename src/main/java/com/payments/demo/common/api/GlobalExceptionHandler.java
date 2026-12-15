@@ -1,6 +1,7 @@
 package com.payments.demo.common.api;
 
 import com.payments.demo.common.exception.DuplicateEmailException;
+import com.payments.demo.common.exception.GatewayUnavailableException;
 import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.InvalidWebhookPayloadException;
@@ -63,6 +64,14 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(GatewayUnavailableException.class)
+    public ResponseEntity<ApiError> handleGatewayUnavailable(
+            GatewayUnavailableException ex,
+            HttpServletRequest request
+    ) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
