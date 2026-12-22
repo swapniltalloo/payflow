@@ -1,5 +1,6 @@
 package com.payments.demo.payment.gateway;
 
+import com.payments.demo.common.exception.GatewayCallBlockedException;
 import com.payments.demo.common.exception.GatewayUnavailableException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -36,17 +37,32 @@ public class ResilientPaymentGateway implements PaymentGateway {
         return delegate.createOrder(request);
     }
 
+    @Override
+    @CircuitBreaker(name = "paymentGateway", fallbackMethod = "refundFallback")
+    public GatewayRefundResult refund(GatewayRefundRequest request) {
+        return delegate.refund(request);
+    }
+
     @SuppressWarnings("unused")
     private GatewayOrderResult createOrderFallback(GatewayOrderRequest request, Throwable ex) {
+        throw translateGatewayFailure("payment " + request.paymentId(), ex);
+    }
+
+    @SuppressWarnings("unused")
+    private GatewayRefundResult refundFallback(GatewayRefundRequest request, Throwable ex) {
+        throw translateGatewayFailure("refund " + request.refundId(), ex);
+    }
+
+    private GatewayUnavailableException translateGatewayFailure(String target, Throwable ex) {
         if (ex instanceof CallNotPermittedException) {
-            log.warn("Payment gateway circuit breaker is OPEN for payment {}", request.paymentId());
-            throw new GatewayUnavailableException(
+            log.warn("Payment gateway circuit breaker is OPEN for {}", target);
+            return new GatewayCallBlockedException(
                     "Payment gateway is temporarily unavailable (circuit breaker open)",
                     ex
             );
         }
-        log.warn("Payment gateway call failed for payment {}: {}", request.paymentId(), ex.getMessage());
-        throw new GatewayUnavailableException(
+        log.warn("Payment gateway call failed for {}: {}", target, ex.getMessage());
+        return new GatewayUnavailableException(
                 "Payment gateway call failed: " + ex.getMessage(),
                 ex
         );

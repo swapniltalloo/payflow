@@ -39,3 +39,24 @@
 - **Resilience4j `@Primary` Decorator:** Placing `@CircuitBreaker` on `ResilientPaymentGateway` (`@Primary`) rather than `PaymentService` leaves `PaymentService` unit tests untouched and cleanly opens the circuit after `minimumNumberOfCalls` failures, returning `503 Service Unavailable`.
 - **ShedLock on `void` Scheduled Methods:** Putting `@Scheduled` + `@SchedulerLock` on a `void` wrapper (`pollAndPublish()`) avoids primitive return-value unboxing NPEs when ShedLock skips execution because another instance holds the `shedlock` row.
 - **Real Contention Concurrency Tests:** Launching threads behind a `CountDownLatch` barrier against real Testcontainers PostgreSQL exercises unique-index `Idempotency-Key` races, `@Version` optimistic locking on `/initiate`, and `webhook_events` deduplication simultaneously.
+
+## Phase 5: Refunds, Double-Entry Ledger & Reconciliation
+- **Double-Entry Invariant (`SUM(DEBIT) == SUM(CREDIT)`):** Every payment success debits `GATEWAY_CLEARING` and credits `MERCHANT_PAYABLE`; every succeeded refund debits `MERCHANT_PAYABLE` and credits `GATEWAY_CLEARING`, protected by PostgreSQL `BEFORE UPDATE OR DELETE` append-only triggers (`V11`).
+- **Concurrency-Safe Account Auto-Creation:** Using PostgreSQL `INSERT ... ON CONFLICT DO NOTHING` when lazily creating `GATEWAY_CLEARING` or `MERCHANT_PAYABLE` accounts avoids aborting an outer `Propagation.MANDATORY` transaction on concurrent first-time insertions.
+- **3-Step Non-Transactional Gateway Refund Flow:** Reserving `payments.refunded_amount` + `PENDING` refund in TX 1 (guarded by `@Version` and `CHECK (refunded_amount <= amount)`), calling `PaymentGateway.refund(...)` outside any DB transaction, and finalizing or releasing in TX 2 prevents both connection-pool starvation and concurrent over-refunding.
+- **Avoiding Premature `REFUNDED` Transitions Under Concurrent Partial Refunds:** Only transitioning `Payment` to terminal `REFUNDED` when `refundedAmount >= amount` *and* no other `PENDING` refunds remain open on that payment ensures earlier in-flight partial refunds still finalize cleanly.
+
+### Phase 5 lesson 1 - When a refund response is lost
+
+Follow a payment of 49900 paise and a refund of 15000 paise in RefundService.createRefund.
+
+1. Look up the merchant and idempotency key. Reusing the key for the same payment and amount returns the existing refund. A changed payment or amount gives a conflict.
+2. In the first transaction, reserve 15000 and insert a PENDING row. The payment now has 34900 available. The refundedAmount field includes pending and successful refunds. V12 enforces the upper bound. Optimistic locking detects competing updates.
+3. Call the gateway outside the transaction. The gateway cannot participate in a local PostgreSQL rollback.
+4. On success, the second transaction updates both states, posts a balanced ledger journal, writes the audit trail and queues an outbox event. A rollback here still requires checking the external outcome.
+5. If the circuit breaker blocked dispatch, release 15000 and mark FAILED. The API returns 503. Replaying that key retrieves the failed record.
+6. If the reply was lost, keep PENDING and return the newly created refund (201). Replay with the same key (200) or GET /api/v1/refunds/{refundId}. Neither reads the gateway. A fresh key can create a second refund if enough remains.
+
+Interview exercise: why can internal reconciliation pass while the customer has already received money? Both local tables can agree on PENDING. Resolution requires independent provider evidence correlated by the original refund ID. The current mock gateway has no lookup operation. Never infer failure solely from elapsed time.
+
+Run the service tests with .\mvnw.cmd "-Dtest=RefundServiceTest" test

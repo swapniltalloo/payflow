@@ -13,6 +13,7 @@ public record PaymentResponse(
         UUID id,
         UUID merchantId,
         Long amount,
+        Long refundedAmount,
         String currency,
         PaymentStatus status,
         String idempotencyKey,
@@ -31,7 +32,7 @@ public record PaymentResponse(
             Instant createdAt,
             Instant updatedAt
     ) {
-        this(id, merchantId, amount, currency, status, idempotencyKey, null, null, createdAt, updatedAt);
+        this(id, merchantId, amount, 0L, currency, status, idempotencyKey, null, null, createdAt, updatedAt);
     }
 
     public static PaymentResponse from(Payment payment) {
@@ -39,6 +40,7 @@ public record PaymentResponse(
                 payment.getId(),
                 payment.getMerchantId(),
                 payment.getAmount(),
+                payment.getRefundedAmount(),
                 payment.getCurrency(),
                 payment.getStatus(),
                 payment.getIdempotencyKey(),

@@ -56,9 +56,14 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/health", "/api/v1/auth/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/**").permitAll()
-                        .requestMatchers("/api/v1/audit-logs/**").hasAnyRole("ADMIN", "AUDITOR")
+                        .requestMatchers("/api/v1/audit-logs/**", "/api/v1/reconciliation/**").hasAnyRole("ADMIN", "AUDITOR")
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/payments/**", "/api/v1/api-keys/**").hasAnyRole("MERCHANT", "ADMIN")
+                        .requestMatchers(
+                                "/api/v1/payments/**",
+                                "/api/v1/refunds/**",
+                                "/api/v1/ledger/**",
+                                "/api/v1/api-keys/**"
+                        ).hasAnyRole("MERCHANT", "ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(authFilter, UsernamePasswordAuthenticationFilter.class)

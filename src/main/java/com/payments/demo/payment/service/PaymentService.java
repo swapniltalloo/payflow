@@ -5,6 +5,7 @@ import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
 import com.payments.demo.common.security.MerchantPrincipal;
+import com.payments.demo.ledger.service.LedgerService;
 import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.api.CreatePaymentRequest;
 import com.payments.demo.payment.api.PaymentResponse;
@@ -38,19 +39,22 @@ public class PaymentService {
     private final AuditService auditService;
     private final PaymentGateway paymentGateway;
     private final OutboxService outboxService;
+    private final LedgerService ledgerService;
 
     public PaymentService(
             PaymentRepository paymentRepository,
             TransactionOperations transactionOperations,
             AuditService auditService,
             PaymentGateway paymentGateway,
-            OutboxService outboxService
+            OutboxService outboxService,
+            LedgerService ledgerService
     ) {
         this.paymentRepository = paymentRepository;
         this.transactionOperations = transactionOperations;
         this.auditService = auditService;
         this.paymentGateway = paymentGateway;
         this.outboxService = outboxService;
+        this.ledgerService = ledgerService;
     }
 
     /**
@@ -200,6 +204,15 @@ public class PaymentService {
         payment.transitionTo(PaymentStatus.PROCESSING);
         payment.transitionTo(simulateFailure ? PaymentStatus.FAILED : PaymentStatus.SUCCEEDED);
         Payment saved = paymentRepository.save(payment);
+
+        if (saved.getStatus() == PaymentStatus.SUCCEEDED) {
+            ledgerService.recordPaymentSucceeded(
+                    saved.getId(),
+                    saved.getMerchantId(),
+                    saved.getAmount(),
+                    saved.getCurrency()
+            );
+        }
 
         auditService.record(
                 principal.merchantId(),

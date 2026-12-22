@@ -2,6 +2,7 @@ package com.payments.demo.webhook.service;
 
 import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.InvalidWebhookPayloadException;
+import com.payments.demo.ledger.service.LedgerService;
 import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
@@ -49,6 +50,9 @@ class WebhookServiceTest {
     @Mock
     private OutboxService outboxService;
 
+    @Mock
+    private LedgerService ledgerService;
+
     private WebhookSignatureVerifier signatureVerifier;
     private WebhookService webhookService;
 
@@ -63,6 +67,7 @@ class WebhookServiceTest {
                 paymentRepository,
                 auditService,
                 outboxService,
+                ledgerService,
                 TransactionOperations.withoutTransaction(),
                 new ObjectMapper()
         );
@@ -95,6 +100,7 @@ class WebhookServiceTest {
         assertThat(ack.duplicate()).isFalse();
         assertThat(ack.status()).isEqualTo(WebhookEventStatus.PROCESSED);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        verify(ledgerService).recordPaymentSucceeded(paymentId, payment.getMerchantId(), 49900L, "INR");
         verify(auditService).record(
                 isNull(),
                 eq("GATEWAY"),

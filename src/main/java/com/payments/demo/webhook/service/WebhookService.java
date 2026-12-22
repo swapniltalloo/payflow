@@ -3,6 +3,7 @@ package com.payments.demo.webhook.service;
 import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.InvalidWebhookPayloadException;
+import com.payments.demo.ledger.service.LedgerService;
 import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
@@ -36,6 +37,7 @@ public class WebhookService {
     private final PaymentRepository paymentRepository;
     private final AuditService auditService;
     private final OutboxService outboxService;
+    private final LedgerService ledgerService;
     private final TransactionOperations transactionOperations;
     private final ObjectMapper objectMapper;
 
@@ -45,6 +47,7 @@ public class WebhookService {
             PaymentRepository paymentRepository,
             AuditService auditService,
             OutboxService outboxService,
+            LedgerService ledgerService,
             TransactionOperations transactionOperations,
             ObjectMapper objectMapper
     ) {
@@ -53,6 +56,7 @@ public class WebhookService {
         this.paymentRepository = paymentRepository;
         this.auditService = auditService;
         this.outboxService = outboxService;
+        this.ledgerService = ledgerService;
         this.transactionOperations = transactionOperations;
         this.objectMapper = objectMapper;
     }
@@ -136,6 +140,15 @@ public class WebhookService {
                 PaymentStatus previousStatus = payment.getStatus();
                 payment.transitionTo(targetStatus);
                 Payment savedPayment = paymentRepository.save(payment);
+
+                if (savedPayment.getStatus() == PaymentStatus.SUCCEEDED) {
+                    ledgerService.recordPaymentSucceeded(
+                            savedPayment.getId(),
+                            savedPayment.getMerchantId(),
+                            savedPayment.getAmount(),
+                            savedPayment.getCurrency()
+                    );
+                }
 
                 auditService.record(
                         null,

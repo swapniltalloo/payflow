@@ -33,6 +33,9 @@ public class Payment {
     @Column(nullable = false)
     private Long amount;
 
+    @Column(name = "refunded_amount", nullable = false)
+    private Long refundedAmount = 0L;
+
     @Column(nullable = false, length = 3)
     private String currency;
 
@@ -69,6 +72,7 @@ public class Payment {
     public Payment(UUID merchantId, Long amount, String currency, String idempotencyKey) {
         this.merchantId = merchantId;
         this.amount = amount;
+        this.refundedAmount = 0L;
         this.currency = currency;
         this.idempotencyKey = idempotencyKey;
         this.status = PaymentStatus.CREATED;
@@ -81,6 +85,9 @@ public class Payment {
         this.updatedAt = now;
         if (this.status == null) {
             this.status = PaymentStatus.CREATED;
+        }
+        if (this.refundedAmount == null) {
+            this.refundedAmount = 0L;
         }
     }
 
@@ -109,6 +116,51 @@ public class Payment {
         this.gatewayOrderId = gatewayOrderId;
     }
 
+    public Long remainingRefundableAmount() {
+        long currentRefunded = this.refundedAmount == null ? 0L : this.refundedAmount;
+        return this.amount - currentRefunded;
+    }
+
+    /**
+     * Validates refund eligibility and reserves {@code refundAmount} against {@code refundedAmount}.
+     */
+    public void reserveRefund(Long refundAmount) {
+        if (this.status != PaymentStatus.SUCCEEDED && this.status != PaymentStatus.PARTIALLY_REFUNDED) {
+            throw new InvalidPaymentStateException(
+                    "Cannot refund payment in status " + this.status
+            );
+        }
+        if (refundAmount == null || refundAmount <= 0) {
+            throw new InvalidPaymentStateException("Refund amount must be positive");
+        }
+        long remaining = remainingRefundableAmount();
+        if (refundAmount > remaining) {
+            throw new InvalidPaymentStateException(
+                    "Refund amount " + refundAmount + " exceeds remaining refundable amount " + remaining
+            );
+        }
+        this.refundedAmount = (this.refundedAmount == null ? 0L : this.refundedAmount) + refundAmount;
+    }
+
+    /**
+     * Releases a previously reserved refund amount when a gateway refund call fails.
+     */
+    public void releaseRefund(Long refundAmount) {
+        long current = this.refundedAmount == null ? 0L : this.refundedAmount;
+        this.refundedAmount = Math.max(0L, current - refundAmount);
+    }
+
+    /**
+     * Transitions the payment to {@code PARTIALLY_REFUNDED} or {@code REFUNDED} based on {@code refundedAmount}.
+     */
+    public void applyRefundCompletionStatus(boolean hasOtherPendingRefunds) {
+        long current = this.refundedAmount == null ? 0L : this.refundedAmount;
+        PaymentStatus target = (!hasOtherPendingRefunds && current >= this.amount)
+                ? PaymentStatus.REFUNDED
+                : PaymentStatus.PARTIALLY_REFUNDED;
+        transitionTo(target);
+    }
+
     public UUID getId() {
         return id;
     }
@@ -119,6 +171,10 @@ public class Payment {
 
     public Long getAmount() {
         return amount;
+    }
+
+    public Long getRefundedAmount() {
+        return refundedAmount;
     }
 
     public String getCurrency() {

@@ -1,6 +1,7 @@
 package com.payments.demo.payment.domain;
 
 import com.payments.demo.common.exception.InvalidPaymentStateException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -47,6 +48,37 @@ class PaymentTest {
                     .isInstanceOf(InvalidPaymentStateException.class)
                     .hasMessageContaining(from + " to " + to);
         }
+    }
+
+    @Test
+    void fullReservationStaysPartialUntilBothRefundsSucceed() {
+        Payment payment = paymentInState(PaymentStatus.SUCCEEDED);
+        payment.reserveRefund(400L);
+        payment.reserveRefund(600L);
+
+        assertThat(payment.remainingRefundableAmount()).isZero();
+        assertThatThrownBy(() -> payment.reserveRefund(1L))
+                .isInstanceOf(InvalidPaymentStateException.class);
+
+        payment.applyRefundCompletionStatus(true);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
+
+        payment.applyRefundCompletionStatus(false);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+    }
+
+    @Test
+    void failedSecondRefundReleasesOnlyItsReservation() {
+        Payment payment = paymentInState(PaymentStatus.SUCCEEDED);
+        payment.reserveRefund(400L);
+        payment.reserveRefund(600L);
+        payment.applyRefundCompletionStatus(true);
+
+        payment.releaseRefund(600L);
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
+        assertThat(payment.getRefundedAmount()).isEqualTo(400L);
+        assertThat(payment.remainingRefundableAmount()).isEqualTo(600L);
     }
 
     private Payment paymentInState(PaymentStatus target) {

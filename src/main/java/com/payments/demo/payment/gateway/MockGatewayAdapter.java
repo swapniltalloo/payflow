@@ -22,4 +22,10 @@ public class MockGatewayAdapter implements PaymentGateway {
         String orderId = "gw_ord_" + UUID.randomUUID().toString().replace("-", "");
         return new GatewayOrderResult(GATEWAY_NAME, orderId);
     }
+
+    @Override
+    public GatewayRefundResult refund(GatewayRefundRequest request) {
+        String refundId = "gw_ref_" + UUID.randomUUID().toString().replace("-", "");
+        return new GatewayRefundResult(GATEWAY_NAME, refundId);
+    }
 }

@@ -59,3 +59,11 @@
 ## ADR-015: PostgreSQL ShedLock (`V10`) for Scheduled Outbox Relay
 - **Decision:** Coordinate `OutboxRelay.pollAndPublish()` with ShedLock (`JdbcTemplateLockProvider` using database time) backed by the `shedlock` table (`V10`).
 - **Reason:** Prevents multiple application instances from polling and publishing the same outbox batch concurrently without requiring extra coordination infrastructure beyond PostgreSQL.
+
+## ADR-016: Append-Only Double-Entry Ledger (`V11`)
+- **Decision:** Model balances via immutable `ledger_accounts` (`GATEWAY_CLEARING` and per-merchant `MERCHANT_PAYABLE` scoped by currency), `ledger_transactions` (keyed by unique `idempotency_key`), and balanced `ledger_entries` (`DEBIT`/`CREDIT`), enforced with PostgreSQL `BEFORE UPDATE OR DELETE` triggers (`V11`) and `Propagation.MANDATORY` postings.
+- **Reason:** Deriving balances from immutable double-entry lines prevents silent balance corruption and preserves full financial traceability for every payment and refund.
+
+## ADR-017: Concurrency-Safe Partial & Full Refunds (`V12`)
+- **Decision:** Track `payments.refunded_amount` (`CHECK (refunded_amount <= amount)`) alongside `@Version` optimistic locking on `Payment`, reserve refund amounts in a fast TX 1 (`Refund` = `PENDING`), invoke `PaymentGateway.refund(...)` outside any DB transaction, and finalize `Refund` (`SUCCEEDED`/`FAILED`), `PaymentStatus`, ledger entries, audit logs, and outbox events atomically in TX 2.
+- **Reason:** Prevents concurrent over-refunding without holding database locks open during external gateway HTTP latency, while safely releasing reserved amounts if the gateway call fails.
