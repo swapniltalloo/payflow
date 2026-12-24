@@ -1,2 +1,6 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+/scripts/*.sh text eol=lf
+/Dockerfile text eol=lf
+/deploy/* text eol=lf
+*.woff2 binary
