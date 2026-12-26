@@ -34,7 +34,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             ObjectProvider<RateLimiter> rateLimiterProvider,
             ObjectMapper objectMapper,
             @Value("${app.security.rate-limit.enabled:true}") boolean enabled,
-            @Value("${app.security.rate-limit.max-requests:60}") int maxRequests,
+            @Value("${app.security.rate-limit.max-requests:240}") int maxRequests,
             @Value("${app.security.rate-limit.window-seconds:60}") long windowSeconds
     ) {
         this.rateLimiterProvider = rateLimiterProvider;
@@ -46,8 +46,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        return uri.startsWith("/actuator/health") || "/health".equals(uri);
+        // Pages, scripts and health checks are free; only API calls are counted.
+        return !request.getRequestURI().startsWith("/api/");
     }
 
     @Override
