@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Limit;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -21,8 +22,8 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,7 +45,8 @@ class OutboxRelayTest {
                 kafkaTemplate,
                 TransactionOperations.withoutTransaction(),
                 "payment.events",
-                3
+                3,
+                50
         );
     }
 
@@ -56,8 +58,7 @@ class OutboxRelayTest {
         OutboxEvent event = new OutboxEvent("PAYMENT", paymentId, "PAYMENT_CREATED", "{\"eventType\":\"PAYMENT_CREATED\"}");
         ReflectionTestUtils.setField(event, "id", eventId);
 
-        when(outboxEventRepository.findTop50ByStatusAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(
-                eq(OutboxEventStatus.PENDING), any(Instant.class)))
+        when(outboxEventRepository.findPublishable(any(Instant.class), any(Limit.class)))
                 .thenReturn(List.of(event));
         when(outboxEventRepository.findById(eventId)).thenReturn(Optional.of(event));
         when(kafkaTemplate.send("payment.events", paymentId.toString(), event.getPayload()))
@@ -78,8 +79,7 @@ class OutboxRelayTest {
         OutboxEvent event = new OutboxEvent("PAYMENT", paymentId, "PAYMENT_CREATED", "{}");
         ReflectionTestUtils.setField(event, "id", eventId);
 
-        when(outboxEventRepository.findTop50ByStatusAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(
-                eq(OutboxEventStatus.PENDING), any(Instant.class)))
+        when(outboxEventRepository.findPublishable(any(Instant.class), any(Limit.class)))
                 .thenReturn(List.of(event));
         when(outboxEventRepository.findById(eventId)).thenReturn(Optional.of(event));
         when(kafkaTemplate.send("payment.events", paymentId.toString(), "{}"))
@@ -99,5 +99,24 @@ class OutboxRelayTest {
         assertThat(outboxRelay.publishPendingBatch()).isZero();
         assertThat(event.getStatus()).isEqualTo(OutboxEventStatus.FAILED);
         assertThat(event.getRetryCount()).isEqualTo(3);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void stopsBatchAfterFailureSoLaterEventsCannotOvertake() {
+        UUID paymentId = UUID.randomUUID();
+        OutboxEvent first = new OutboxEvent("PAYMENT", paymentId, "PAYMENT_CREATED", "first");
+        OutboxEvent second = new OutboxEvent("PAYMENT", paymentId, "PAYMENT_INITIATED", "second");
+        ReflectionTestUtils.setField(first, "id", UUID.randomUUID());
+
+        when(outboxEventRepository.findPublishable(any(Instant.class), any(Limit.class)))
+                .thenReturn(List.of(first, second));
+        when(outboxEventRepository.findById(first.getId())).thenReturn(Optional.of(first));
+        when(kafkaTemplate.send("payment.events", paymentId.toString(), "first"))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Kafka broker down")));
+
+        assertThat(outboxRelay.publishPendingBatch()).isZero();
+        assertThat(second.getRetryCount()).isZero();
+        verify(kafkaTemplate, never()).send("payment.events", paymentId.toString(), "second");
     }
 }

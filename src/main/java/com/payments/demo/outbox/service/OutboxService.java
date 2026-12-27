@@ -34,6 +34,8 @@ public class OutboxService {
             Map<String, Object> data
     ) {
         Map<String, Object> envelope = new LinkedHashMap<>();
+        // Delivery is at-least-once, so consumers use eventId to recognise a repeated message.
+        envelope.put("eventId", UUID.randomUUID());
         envelope.put("aggregateType", aggregateType);
         envelope.put("aggregateId", aggregateId);
         envelope.put("eventType", eventType);
@@ -42,5 +44,13 @@ public class OutboxService {
 
         String payload = objectMapper.writeValueAsString(envelope);
         outboxEventRepository.save(new OutboxEvent(aggregateType, aggregateId, eventType, payload));
+    }
+
+    /**
+     * Gives events that exhausted their retries a fresh set of attempts.
+     */
+    @Transactional
+    public int requeueFailed() {
+        return outboxEventRepository.requeueFailed(Instant.now());
     }
 }
