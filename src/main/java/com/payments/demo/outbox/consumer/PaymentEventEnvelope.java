@@ -7,6 +7,7 @@ import java.util.UUID;
  * Deserialized event envelope consumed from the {@code payment.events} Kafka topic.
  */
 public record PaymentEventEnvelope(
+        UUID eventId,
         String aggregateType,
         UUID aggregateId,
         String eventType,

@@ -13,8 +13,8 @@ public class PaymentEventProcessor {
     private static final Logger log = LoggerFactory.getLogger(PaymentEventProcessor.class);
 
     public void process(PaymentEventEnvelope envelope) {
-        log.info("Processed Kafka payment event: eventType={}, aggregateId={}, occurredAt={}",
-                envelope.eventType(), envelope.aggregateId(), envelope.occurredAt());
+        log.info("Processed Kafka payment event: eventId={}, eventType={}, aggregateId={}, occurredAt={}",
+                envelope.eventId(), envelope.eventType(), envelope.aggregateId(), envelope.occurredAt());
     }
 
     public void recordDeadLetter(String originalTopic, String exceptionMessage, String payload) {
