@@ -1,8 +1,9 @@
 package com.payments.demo.payment.api;
 
+import com.payments.demo.common.validation.IsoCurrency;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
 /**
@@ -11,10 +12,11 @@ import jakarta.validation.constraints.Positive;
 public record CreatePaymentRequest(
         @NotNull(message = "amount is required")
         @Positive(message = "amount must be greater than 0")
+        @Max(value = 999_999_999_999L, message = "amount is too large")
         Long amount,
 
         @NotBlank(message = "currency is required")
-        @Pattern(regexp = "^[A-Za-z]{3}$", message = "currency must be a 3-letter ISO code")
+        @IsoCurrency
         String currency
 ) {
     public CreatePaymentRequest {
