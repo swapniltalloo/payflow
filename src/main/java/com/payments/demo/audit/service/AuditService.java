@@ -17,6 +17,8 @@ import java.util.UUID;
 @Service
 public class AuditService {
 
+    private static final int MAX_REASON_LENGTH = 255;
+
     private final AuditLogRepository auditLogRepository;
 
     public AuditService(AuditLogRepository auditLogRepository) {
@@ -42,9 +44,16 @@ public class AuditService {
                 entityId,
                 previousValue,
                 newValue,
-                reason
+                truncate(reason)
         );
         auditLogRepository.save(log);
+    }
+
+    // audit_logs.reason is VARCHAR(255); a long gateway message must not roll back the money movement.
+    private static String truncate(String reason) {
+        return reason == null || reason.length() <= MAX_REASON_LENGTH
+                ? reason
+                : reason.substring(0, MAX_REASON_LENGTH);
     }
 
     @Transactional(readOnly = true)
@@ -54,6 +63,8 @@ public class AuditService {
             page = auditLogRepository.findAllByEntityTypeAndEntityId(entityType.trim(), entityId, pageable);
         } else if (entityType != null && !entityType.isBlank()) {
             page = auditLogRepository.findAllByEntityType(entityType.trim(), pageable);
+        } else if (entityId != null) {
+            page = auditLogRepository.findAllByEntityId(entityId, pageable);
         } else {
             page = auditLogRepository.findAll(pageable);
         }
