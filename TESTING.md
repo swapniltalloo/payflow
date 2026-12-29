@@ -152,3 +152,32 @@ Each phase is complete only after verifying:
 - **Kafka outage & automatic recovery (`docker compose stop kafka`):**
   - Stopped `payments-kafka` and created payment `501b1ebc-ce73-4445-baa5-c1dc1038a356` (`99900 INR`) → API still returned `201 Created` cleanly; `outbox_events` recorded `status = PENDING`, `retry_count = 1`, `last_error = Send failed...`.
   - Restarted `payments-kafka` (`docker compose start kafka`) → `OutboxRelay` automatically retried (`retry_count = 2`), marked `status = SENT`, and `PaymentEventProcessor` logged receipt of `PAYMENT_CREATED` for `501b1ebc-ce73-4445-baa5-c1dc1038a356`.
+
+---
+
+## Phases 5 to 7: Refunds, Hardening & Deployment (`2026-12-23`)
+
+### 1. Automated tests
+- **Observed:** 132 tests, 0 failures, 0 errors, on JDK 21.
+- **Setup used for this run:** Docker was not available on this machine. The same test classes ran with the Testcontainers fields replaced by a local PostgreSQL 17, a real Redis process and an in-process Kafka broker.
+- **Still to do:** run `./mvnw verify` with Docker, or let CI do it, to confirm the unmodified suite on `postgres:16`, `redis:7-alpine` and `apache/kafka:3.9.0`.
+- `HardeningIntegrationTest` (13): every test failed on the Phase 5 code and passes now.
+- `WebAppApiIntegrationTest` (3): web app files, payment summary, trace, and the sandbox.
+- `OperationsIntegrationTest` (11): refund and webhook recovery, outbox ordering, admin tools, metrics access, `TRUNCATE` protection.
+
+### 2. Manual proof
+- Packaged jar, `prod` profile, laid out as in the `Dockerfile`: `scripts/demo.sh` finished with `All steps passed`, all 4 outbox events were `SENT`, and the consumer processed all 4.
+- `/actuator/prometheus` returned `404` on the public port and metrics on the management port.
+
+### 3. Break it on purpose
+- **Missing secret:** without `JWT_SECRET` the app exited with code 1 and `Could not resolve placeholder 'JWT_SECRET'`.
+- **Redis and Kafka stopped together:** `scripts/demo.sh` still passed. Liveness and readiness stayed `200`, full health reported `503`, and 4 events waited as `PENDING`, with later events of the payment held behind the first.
+
+### 4. Not verified yet
+- Building the Docker image and starting `docker-compose.prod.yml`, including the `https` and `monitoring` profiles. The CI `docker` job covers the image and the main stack, not the two profiles.
+
+### 3. Web app in Chrome
+- A script opened every page at 1440 px and 390 px, in both themes: landing, live demo, create, checkout, refund, ledger, API keys, command palette, wrong password, admin platform page and Swagger UI. No script errors, no blocked files, no sideways scrolling.
+- Failure lab results: six identical requests gave one payment; five competing refunds gave one `201` and four `409`; five deliveries of a webhook gave one ledger credit; a forged webhook got `401`; another merchant got `404`.
+- The first run hit the limit of 60 requests per minute through normal clicking, so the default is now 240.
+- The four changes suggested under "Break it yourself" in `docs/CODE_SNIPPETS.md` were made in a copy of the project. Each one failed the test named there.

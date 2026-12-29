@@ -67,3 +67,39 @@
 ## ADR-017: Concurrency-Safe Partial & Full Refunds (`V12`)
 - **Decision:** Track `payments.refunded_amount` (`CHECK (refunded_amount <= amount)`) alongside `@Version` optimistic locking on `Payment`, reserve refund amounts in a fast TX 1 (`Refund` = `PENDING`), invoke `PaymentGateway.refund(...)` outside any DB transaction, and finalize `Refund` (`SUCCEEDED`/`FAILED`), `PaymentStatus`, ledger entries, audit logs, and outbox events atomically in TX 2.
 - **Reason:** Prevents concurrent over-refunding without holding database locks open during external gateway HTTP latency, while safely releasing reserved amounts if the gateway call fails.
+
+## ADR-018: Refunds Lock the Payment Row (amends ADR-017)
+- **Decision:** Reserving and finalizing a refund load the payment with `SELECT ... FOR UPDATE` in short transactions. `@Version` stays as a second line of defence. The gateway call still happens between the two transactions, with no lock or connection held.
+- **Reason:** With optimistic locking alone, two overlapping partial refunds could both succeed at the gateway while one lost the version check afterwards. The client saw `409` and the refund stayed `PENDING` although the money had moved. A lock makes the second transaction wait for a moment instead of failing.
+
+## ADR-019: Gateway Calls Are Idempotent, and Recovery Repeats Them
+- **Decision:** `PaymentGateway` implementations must return the original result when called again with the same payment or refund ID. `RefundRecoveryJob` repeats unresolved refunds with the same ID for up to 23 hours. Older ones are only reported by reconciliation.
+- **Reason:** After a lost reply nobody knows whether money moved. Repeating with the same key is safe either way, while guessing "failed" could refund twice. Providers forget keys after a while, so automatic retries need an end.
+
+## ADR-020: Webhook Events Stay `RECEIVED` Until Applied
+- **Decision:** A stored event is applied under a row lock. If the app crashes, or the payment is not known yet, it stays `RECEIVED` and is retried by redelivery or `WebhookRecoveryJob`. After 24 hours without a matching payment it becomes `FAILED`.
+- **Reason:** Previously any second delivery was treated as a finished duplicate, so an event interrupted between "store" and "apply" was lost and the payment stayed `PROCESSING` forever.
+
+## ADR-021: `open-in-view` Is Off
+- **Decision:** Set `spring.jpa.open-in-view=false`.
+- **Reason:** Spring's default keeps one database connection for the whole HTTP request, including the gateway call. That silently broke ADR-011 and would drain the connection pool when the gateway is slow. It also let later transactions see stale cached entities.
+
+## ADR-022: The Outbox Preserves Order and Outlasts Long Outages (amends ADR-012)
+- **Decision:** A batch stops at the first failure, an event waits while an older event of the same aggregate is backing off, and up to 100 attempts are made (about a day). Each message carries an `eventId`.
+- **Reason:** Five attempts gave up after about 30 seconds of Kafka downtime, and later events could overtake a failed one. Delivery is at-least-once, so consumers need an ID to recognise repeats.
+
+## ADR-023: Rate Limiting Fails Open
+- **Decision:** If Redis is unreachable, requests are allowed and a warning is logged.
+- **Reason:** Redis only protects against overload here. Refusing every payment because the limiter is down would be worse. The cost is that login attempts are not limited during a Redis outage.
+
+## ADR-024: Production Profile Without Default Secrets
+- **Decision:** The `prod` profile has no fallback secrets, disables `/process`, hides health details and writes JSON logs. In the Compose stack, Actuator listens on a separate unpublished port.
+- **Reason:** A forgotten variable should stop the deployment, not start it with a secret that is public on GitHub. `/process` credits a merchant without any gateway, so in production it would let merchants create their own balance.
+
+## ADR-025: The Web App Is Static Files in the Same Jar
+- **Decision:** Plain HTML, CSS and JavaScript modules in `src/main/resources/static`, with no framework and no build step. A Content Security Policy allows only our own scripts.
+- **Reason:** One thing to build and deploy, no CORS, and the focus stays on the backend. The token is kept in `sessionStorage`, which scripts can read; the policy and text-only rendering reduce that risk. A larger app would justify a framework.
+
+## ADR-026: The Sandbox Goes Through the Real Webhook Code
+- **Decision:** The mock checkout signs a webhook and hands it to `WebhookService`. It is on in development and off by default in production.
+- **Reason:** The demo then shows the signature check, deduplication and ledger posting that a real gateway would trigger. It also lets merchants settle their own payments, so it must never run next to a real gateway.

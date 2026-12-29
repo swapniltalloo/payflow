@@ -145,3 +145,26 @@
   - Added `PaymentEventConsumerTest`, `PaymentEventConsumerIntegrationTest`, `GatewayCircuitBreakerIntegrationTest`, `ShedLockIntegrationTest`, `ConcurrencyIntegrationTest`, and `PaymentControllerTest` `503` coverage (`85/85` passing in `.\mvnw.cmd test`), plus live Docker Compose & Kafka-down break-it verification in `TESTING.md`.
 - **What I learned:** Wrapping `PaymentGateway` with a `@Primary` Resilience4j decorator keeps `PaymentService` unit tests clean while failing fast (`503`) during gateway outages; separating `DefaultErrorHandler` non-retryable payload exceptions from transient retries routes poison pills directly to `.DLT`; and ShedLock on a `void` `@Scheduled` wrapper avoids proxy unboxing errors when a lock is skipped.
 - **What is next:** Start **Phase 5: Refunds & Ledger** (double-entry accounting, partial/full refunds, `PARTIALLY_REFUNDED`/`REFUNDED` transitions, and reconciliation).
+
+## Step 25: Phase 5 — Refunds, Double-Entry Ledger & Reconciliation
+- **What we did:** Added the ledger (`V11`), partial and full refunds (`V12`), and the reconciliation report. A lost gateway reply keeps the refund `PENDING`.
+- **What I learned:** Balances are safest when calculated from immutable debit and credit lines, and a timeout does not mean failure.
+- **What is next:** Review everything built so far before deploying.
+
+## Step 26: Phase 6 — Review, Recovery & Observability
+- **What we did:**
+  - Wrote `HardeningIntegrationTest` first. All 13 tests failed on the Phase 5 code, which proved the bugs, and pass after the fixes.
+  - Fixed overlapping refunds, lost webhooks, database connections held during gateway calls, outbox ordering, and several inputs that caused a `500`.
+  - Added recovery jobs (`V13`), admin endpoints, the bootstrap admin, Prometheus metrics, request IDs and Swagger UI.
+- **What I learned:** Defaults matter (`open-in-view` broke a design rule without any error), and storing work before doing it only helps if something later finishes it.
+- **What is next:** Package the application for deployment.
+
+## Step 27: Phase 7 — Deployment
+- **What we did:** Added the `Dockerfile`, `docker-compose.prod.yml`, the `prod` profile, a CI job that starts the whole stack, `scripts/demo.sh`, `docs/DEPLOYMENT.md`, `README.md` and `docs/COMPLETE_GUIDE.md`.
+- **What I learned:** The same jar runs everywhere; only environment variables change.
+- **What is next:** Push, check that CI passes, and deploy with `docs/DEPLOYMENT.md`.
+
+## Step 28: Phase 8 — Web App & Code Notes
+- **What we did:** Added the web app with its failure lab, the endpoints it needs (`/trace`, `/summary`, `/sandbox`), and `docs/CODE_SNIPPETS.md`. Raised the default rate limit from 60 to 240 requests per minute.
+- **What I learned:** Using your own API shows what is missing. The first complete click-through ran into our own rate limit.
+- **What is next:** Push, check that CI passes, and deploy with `docs/DEPLOYMENT.md`.

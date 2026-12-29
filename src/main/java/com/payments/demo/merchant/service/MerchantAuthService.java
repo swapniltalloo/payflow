@@ -2,6 +2,7 @@ package com.payments.demo.merchant.service;
 
 import com.payments.demo.audit.service.AuditService;
 import com.payments.demo.common.exception.DuplicateEmailException;
+import com.payments.demo.common.exception.InvalidRequestException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
 import com.payments.demo.common.security.ApiKeyAuthenticationResolver;
 import com.payments.demo.common.security.JwtService;
@@ -17,11 +18,13 @@ import com.payments.demo.merchant.domain.ApiKeyRepository;
 import com.payments.demo.merchant.domain.Merchant;
 import com.payments.demo.merchant.domain.MerchantRepository;
 import com.payments.demo.merchant.domain.MerchantRole;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -33,12 +36,15 @@ import java.util.UUID;
 @Service
 public class MerchantAuthService implements ApiKeyAuthenticationResolver {
 
+    private static final int BCRYPT_MAX_BYTES = 72;
+
     private final MerchantRepository merchantRepository;
     private final ApiKeyRepository apiKeyRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final ApiKeyHasher apiKeyHasher;
     private final AuditService auditService;
+    private final String unknownUserHash;
 
     public MerchantAuthService(
             MerchantRepository merchantRepository,
@@ -54,35 +60,60 @@ public class MerchantAuthService implements ApiKeyAuthenticationResolver {
         this.jwtService = jwtService;
         this.apiKeyHasher = apiKeyHasher;
         this.auditService = auditService;
+        this.unknownUserHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional
     public AuthResponse register(RegisterMerchantRequest request) {
-        String normalizedEmail = request.email().toLowerCase(Locale.ROOT);
-        if (merchantRepository.existsByEmail(normalizedEmail)) {
+        return issueAuthResponse(saveAccount(
+                request, MerchantRole.MERCHANT, null, "MERCHANT_REGISTERED", "Self-registration"));
+    }
+
+    /**
+     * Creates an account with an explicit role. Only administrators and the startup bootstrap may call this.
+     *
+     * @param createdBy ID of the administrator, or {@code null} for the bootstrap
+     */
+    @Transactional
+    public Merchant createAccount(RegisterMerchantRequest request, MerchantRole role, UUID createdBy) {
+        return saveAccount(request, role, createdBy, "ACCOUNT_CREATED", "role=" + role);
+    }
+
+    private Merchant saveAccount(
+            RegisterMerchantRequest request,
+            MerchantRole role,
+            UUID createdBy,
+            String action,
+            String reason
+    ) {
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+            throw new InvalidRequestException("password must be at most " + BCRYPT_MAX_BYTES + " bytes");
+        }
+        String email = request.email().toLowerCase(Locale.ROOT);
+        if (merchantRepository.existsByEmail(email)) {
             throw new DuplicateEmailException("Email is already registered");
         }
 
-        Merchant merchant = new Merchant(
-                request.name(),
-                normalizedEmail,
-                passwordEncoder.encode(request.password()),
-                MerchantRole.MERCHANT
-        );
-        Merchant saved = merchantRepository.saveAndFlush(merchant);
+        Merchant saved;
+        try {
+            saved = merchantRepository.saveAndFlush(
+                    new Merchant(request.name(), email, passwordEncoder.encode(request.password()), role));
+        } catch (DataIntegrityViolationException ex) {
+            // Someone registered the same email between the check above and the insert.
+            throw new DuplicateEmailException("Email is already registered");
+        }
 
         auditService.record(
-                saved.getId(),
-                saved.getRole().name(),
-                "MERCHANT_REGISTERED",
+                createdBy == null ? saved.getId() : createdBy,
+                createdBy == null ? role.name() : MerchantRole.ADMIN.name(),
+                action,
                 "MERCHANT",
                 saved.getId(),
                 null,
                 saved.getEmail(),
-                "Self-registration"
+                reason
         );
-
-        return issueAuthResponse(saved);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -90,9 +121,12 @@ public class MerchantAuthService implements ApiKeyAuthenticationResolver {
         String normalizedEmail = request.email().toLowerCase(Locale.ROOT);
         Merchant merchant = merchantRepository.findByEmail(normalizedEmail)
                 .filter(Merchant::isActive)
-                .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
+                .orElse(null);
 
-        if (!passwordEncoder.matches(request.password(), merchant.getPasswordHash())) {
+        // Always run BCrypt, so response time does not reveal whether the email exists.
+        String hash = merchant == null ? unknownUserHash : merchant.getPasswordHash();
+        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
+        if (merchant == null || !passwordMatches) {
             throw new BadCredentialsException("Invalid email or password");
         }
 

@@ -55,6 +55,9 @@ public class WebhookEvent {
     @Column(name = "received_at", nullable = false, updatable = false)
     private Instant receivedAt;
 
+    @Column(name = "last_attempt_at")
+    private Instant lastAttemptAt;
+
     @Column(name = "processed_at")
     private Instant processedAt;
 
@@ -91,6 +94,13 @@ public class WebhookEvent {
         this.status = WebhookEventStatus.PROCESSED;
         this.failureReason = null;
         this.processedAt = Instant.now();
+    }
+
+    /**
+     * Records why the event cannot be applied yet while keeping it eligible for a retry.
+     */
+    public void noteWaiting(String reason) {
+        this.failureReason = truncateReason(reason);
     }
 
     public void markIgnored(UUID paymentId, String reason) {

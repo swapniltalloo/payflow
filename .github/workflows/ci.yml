@@ -6,9 +6,13 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -25,4 +29,31 @@ jobs:
         run: chmod +x mvnw
 
       - name: Build and run tests
-        run: ./mvnw test
+        run: ./mvnw -B verify
+
+  docker:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create throwaway secrets
+        run: |
+          for name in DB_PASSWORD REDIS_PASSWORD JWT_SECRET MOCK_WEBHOOK_SECRET; do
+            echo "$name=$(openssl rand -hex 32)" >> .env
+          done
+
+      - name: Build the image and start the production stack
+        run: docker compose -f docker-compose.prod.yml up -d --build --wait --wait-timeout 240
+
+      - name: Run the demo against it
+        run: |
+          set -a; source .env; set +a
+          bash scripts/demo.sh
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.prod.yml logs --tail 200

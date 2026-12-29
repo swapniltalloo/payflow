@@ -27,6 +27,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.List;
@@ -217,6 +218,7 @@ class PaymentServiceTest {
     void initiatePaymentCallsGatewayTransitionsToProcessingAndRecordsAudit() {
         UUID id = UUID.randomUUID();
         Payment payment = new Payment(MERCHANT_ID, 49900L, "INR");
+        ReflectionTestUtils.setField(payment, "id", id);
         when(paymentRepository.findByIdAndMerchantId(id, MERCHANT_ID)).thenReturn(Optional.of(payment));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 

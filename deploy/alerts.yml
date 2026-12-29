@@ -1,0 +1,17 @@
+groups:
+  - name: payflow
+    rules:
+      - alert: PayFlowDown
+        expr: up{job="payflow"} == 0
+        for: 2m
+      - alert: OutboxNotDraining
+        expr: payflow_outbox_pending > 100
+        for: 5m
+      - alert: OutboxEventsFailed
+        expr: payflow_outbox_failed > 0
+      - alert: RefundsStuckPending
+        expr: payflow_refunds_pending > 0
+        for: 30m
+      - alert: WebhooksNotApplied
+        expr: payflow_webhooks_unapplied > 0
+        for: 15m

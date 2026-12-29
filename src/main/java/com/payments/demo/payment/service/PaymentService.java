@@ -5,10 +5,12 @@ import com.payments.demo.common.exception.IdempotencyConflictException;
 import com.payments.demo.common.exception.InvalidPaymentStateException;
 import com.payments.demo.common.exception.ResourceNotFoundException;
 import com.payments.demo.common.security.MerchantPrincipal;
+import com.payments.demo.common.validation.IdempotencyKeys;
 import com.payments.demo.ledger.service.LedgerService;
 import com.payments.demo.outbox.service.OutboxService;
 import com.payments.demo.payment.api.CreatePaymentRequest;
 import com.payments.demo.payment.api.PaymentResponse;
+import com.payments.demo.payment.api.PaymentSummary;
 import com.payments.demo.payment.domain.Payment;
 import com.payments.demo.payment.domain.PaymentRepository;
 import com.payments.demo.payment.domain.PaymentStatus;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -67,9 +70,7 @@ public class PaymentService {
     ) {
         UUID merchantId = principal.merchantId();
         String normalizedCurrency = request.currency().toUpperCase(Locale.ROOT);
-        String normalizedKey = (idempotencyKey == null || idempotencyKey.isBlank())
-                ? null
-                : idempotencyKey.trim();
+        String normalizedKey = IdempotencyKeys.normalize(idempotencyKey);
 
         if (normalizedKey != null) {
             Optional<Payment> existing = paymentRepository
@@ -134,6 +135,11 @@ public class PaymentService {
                 ? paymentRepository.findAllByMerchantId(merchantId, pageable)
                 : paymentRepository.findAllByMerchantIdAndStatus(merchantId, status, pageable);
         return payments.map(PaymentResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentSummary> getSummary(MerchantPrincipal principal) {
+        return paymentRepository.summarize(principal.merchantId());
     }
 
     @Transactional(readOnly = true)

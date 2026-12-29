@@ -84,7 +84,7 @@ class RefundServiceTest {
 
         when(refundRepository.findByMerchantIdAndIdempotencyKey(MERCHANT_ID, "ref-1"))
                 .thenReturn(Optional.empty());
-        when(paymentRepository.findByIdAndMerchantId(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findForUpdate(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRepository.saveAndFlush(any(Refund.class))).thenAnswer(inv -> {
@@ -127,7 +127,7 @@ class RefundServiceTest {
         payment.reserveRefund(30000L);
         payment.applyRefundCompletionStatus(false);
 
-        when(paymentRepository.findByIdAndMerchantId(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findForUpdate(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> refundService.createRefund(
                 PRINCIPAL,
@@ -174,7 +174,7 @@ class RefundServiceTest {
         Refund pending = new Refund(paymentId, MERCHANT_ID, 15000L, "INR", null, null);
         ReflectionTestUtils.setField(pending, "id", refundId);
 
-        when(paymentRepository.findByIdAndMerchantId(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findForUpdate(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRepository.saveAndFlush(any(Refund.class))).thenReturn(pending);
@@ -205,8 +205,8 @@ class RefundServiceTest {
         ReflectionTestUtils.setField(pending, "id", UUID.randomUUID());
 
         when(refundRepository.findByMerchantIdAndIdempotencyKey(MERCHANT_ID, "retry"))
-                .thenReturn(Optional.empty()).thenReturn(Optional.of(pending));
-        when(paymentRepository.findByIdAndMerchantId(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
+                .thenReturn(Optional.empty(), Optional.empty(), Optional.of(pending));
+        when(paymentRepository.findForUpdate(paymentId, MERCHANT_ID)).thenReturn(Optional.of(payment));
         when(paymentRepository.saveAndFlush(payment)).thenReturn(payment);
         when(refundRepository.saveAndFlush(any(Refund.class))).thenReturn(pending);
         when(paymentGateway.refund(any())).thenThrow(

@@ -85,7 +85,7 @@ class ReconciliationServiceTest {
         when(ledgerTransactionRepository.findAll()).thenReturn(List.of(payTx, refTx));
         when(ledgerEntryRepository.summarizeAllTransactions()).thenReturn(List.of(payTotals, refTotals));
         when(paymentRepository.findAll()).thenReturn(List.of(payment));
-        when(refundRepository.findAllByPaymentIdIn(List.of(paymentId))).thenReturn(List.of(refund));
+        when(refundRepository.findAll()).thenReturn(List.of(refund));
         when(ledgerEntryRepository.summarizeMerchantPayableByTransaction()).thenReturn(List.of(payNet, refNet));
 
         ReconciliationReport report = reconciliationService.runReport();
@@ -115,7 +115,7 @@ class ReconciliationServiceTest {
         when(ledgerTransactionRepository.findAll()).thenReturn(List.of(unbalancedTx));
         when(ledgerEntryRepository.summarizeAllTransactions()).thenReturn(List.of(badTotals));
         when(paymentRepository.findAll()).thenReturn(List.of(payment));
-        when(refundRepository.findAllByPaymentIdIn(List.of(paymentId))).thenReturn(List.of());
+        when(refundRepository.findAll()).thenReturn(List.of());
         when(ledgerEntryRepository.summarizeMerchantPayableByTransaction()).thenReturn(List.of());
 
         ReconciliationReport report = reconciliationService.runReport();

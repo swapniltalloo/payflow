@@ -90,7 +90,7 @@ class WebhookServiceTest {
 
         when(webhookEventRepository.findByGatewayAndEventId("mock", "evt_ok_1")).thenReturn(Optional.empty());
         when(webhookEventRepository.saveAndFlush(any(WebhookEvent.class))).thenReturn(savedInitial);
-        when(webhookEventRepository.findById(eventId)).thenReturn(Optional.of(savedInitial));
+        when(webhookEventRepository.findForUpdate(eventId)).thenReturn(Optional.of(savedInitial));
         when(paymentRepository.findByGatewayAndGatewayOrderId("mock", "gw_ord_1")).thenReturn(Optional.of(payment));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -164,7 +164,7 @@ class WebhookServiceTest {
 
         when(webhookEventRepository.findByGatewayAndEventId("mock", "evt_ign")).thenReturn(Optional.empty());
         when(webhookEventRepository.saveAndFlush(any(WebhookEvent.class))).thenReturn(savedInitial);
-        when(webhookEventRepository.findById(eventId)).thenReturn(Optional.of(savedInitial));
+        when(webhookEventRepository.findForUpdate(eventId)).thenReturn(Optional.of(savedInitial));
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
 
         WebhookAckResponse ack = webhookService.handleWebhook("mock", sig, body);
@@ -192,7 +192,7 @@ class WebhookServiceTest {
 
         when(webhookEventRepository.findByGatewayAndEventId("mock", "evt_bad_state")).thenReturn(Optional.empty());
         when(webhookEventRepository.saveAndFlush(any(WebhookEvent.class))).thenReturn(savedInitial);
-        when(webhookEventRepository.findById(eventId)).thenReturn(Optional.of(savedInitial));
+        when(webhookEventRepository.findForUpdate(eventId)).thenReturn(Optional.of(savedInitial));
         when(paymentRepository.findByGatewayAndGatewayOrderId("mock", "gw_ord_done"))
                 .thenReturn(Optional.of(alreadySucceeded));
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));

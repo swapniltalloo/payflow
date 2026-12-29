@@ -1,0 +1,36 @@
+# Activated with SPRING_PROFILES_ACTIVE=prod. Secrets have no defaults on purpose:
+# the application refuses to start until they are provided.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+
+server:
+  # Behind a reverse proxy, use X-Forwarded-For so rate limits apply to the real client.
+  forward-headers-strategy: native
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+  webhooks:
+    secrets:
+      mock: ${MOCK_WEBHOOK_SECRET}
+  payments:
+    simulation-enabled: false
+  sandbox:
+    # Set to true only for a public demo where all money is pretend.
+    enabled: ${SANDBOX_ENABLED:false}
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  structured:
+    format:
+      console: ecs

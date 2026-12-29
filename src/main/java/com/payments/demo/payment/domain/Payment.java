@@ -43,7 +43,8 @@ public class Payment {
     @Column(nullable = false)
     private PaymentStatus status;
 
-    @Column(unique = true)
+    // Unique per merchant, enforced by the partial index uq_payments_merchant_idempotency_key (V6).
+    @Column
     private String idempotencyKey;
 
     @Column(length = 50)

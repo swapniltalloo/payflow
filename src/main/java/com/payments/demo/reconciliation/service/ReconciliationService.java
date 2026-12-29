@@ -13,8 +13,10 @@ import com.payments.demo.refund.domain.Refund;
 import com.payments.demo.refund.domain.RefundRepository;
 import com.payments.demo.refund.domain.RefundStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +30,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ReconciliationService {
+
+    private static final Duration STALE_REFUND_AGE = Duration.ofHours(23);
 
     private final LedgerTransactionRepository ledgerTransactionRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
@@ -46,7 +50,11 @@ public class ReconciliationService {
         this.refundRepository = refundRepository;
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * REPEATABLE_READ gives every query below the same snapshot; otherwise a payment settling between two
+     * queries would look like a mismatch.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ReconciliationReport runReport() {
         List<ReconciliationMismatch> mismatches = new ArrayList<>();
 
@@ -90,8 +98,7 @@ public class ReconciliationService {
             );
         }
 
-        List<UUID> paymentIds = payments.stream().map(Payment::getId).toList();
-        Map<UUID, List<Refund>> refundsByPayment = refundRepository.findAllByPaymentIdIn(paymentIds).stream()
+        Map<UUID, List<Refund>> refundsByPayment = refundRepository.findAll().stream()
                 .collect(Collectors.groupingBy(Refund::getPaymentId));
 
         Map<UUID, LedgerTransaction> paymentTxByPaymentId = allTransactions.stream()
@@ -118,6 +125,14 @@ public class ReconciliationService {
                     .filter(r -> r.getStatus() == RefundStatus.PENDING)
                     .mapToLong(Refund::getAmount)
                     .sum();
+            refunds.stream()
+                    .filter(r -> r.getStatus() == RefundStatus.PENDING && r.getCreatedAt() != null)
+                    .filter(r -> r.getCreatedAt().isBefore(Instant.now().minus(STALE_REFUND_AGE)))
+                    .forEach(r -> mismatches.add(new ReconciliationMismatch(
+                            "STALE_PENDING_REFUND",
+                            r.getId(),
+                            "Pending since " + r.getCreatedAt() + "; check the outcome with the gateway"
+                    )));
             long recordedRefunded = payment.getRefundedAmount() == null ? 0L : payment.getRefundedAmount();
 
             if (recordedRefunded != succeededRefundSum + pendingRefundSum || recordedRefunded > payment.getAmount()) {
@@ -150,6 +165,12 @@ public class ReconciliationService {
                         merchantNetByTxId,
                         mismatches
                 );
+            } else if (paymentTxByPaymentId.containsKey(payment.getId())) {
+                mismatches.add(new ReconciliationMismatch(
+                        "PAYMENT_LEDGER_MISMATCH",
+                        payment.getId(),
+                        "Ledger credits a payment that is " + payment.getStatus()
+                ));
             }
         }
 

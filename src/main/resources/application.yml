@@ -1,20 +1,39 @@
 spring:
   application:
     name: payflow
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          # Browsers check for a new version each time, so a deployment is visible immediately.
+          no-cache: true
+  autoconfigure:
+    # Users live in the merchants table, so Spring's default in-memory user is not needed.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   datasource:
-    url: jdbc:postgresql://localhost:5433/payments_db
-    username: payments_user
-    password: payments_password
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/payments_db}
+    username: ${DB_USERNAME:payments_user}
+    password: ${DB_PASSWORD:payments_password}
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
+    show-sql: ${SHOW_SQL:false}
+    # Without this, one database connection is held for the whole HTTP request, including gateway calls,
+    # and later transactions in the request can read stale entities.
+    open-in-view: false
+  task:
+    scheduling:
+      pool:
+        size: 3
   flyway:
     enabled: true
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 1s
+      timeout: 1s
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -30,15 +49,35 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
+server:
+  # Hosting platforms usually assign the port through PORT.
+  port: ${PORT:8080}
+
 app:
   security:
     jwt:
       secret: ${JWT_SECRET:payflow-dev-only-change-this-256-bit-secret-key-2026}
       expiration-seconds: 3600
     rate-limit:
-      enabled: true
-      max-requests: 60
+      enabled: ${RATE_LIMIT_ENABLED:true}
+      max-requests: ${RATE_LIMIT_MAX_REQUESTS:240}
       window-seconds: 60
+    # When false, /actuator/prometheus needs an ADMIN token.
+    public-metrics: ${PUBLIC_METRICS:false}
+  payments:
+    # Enables POST /payments/{id}/process, which settles a payment without a gateway. Never enable in production.
+    simulation-enabled: ${PAYMENT_SIMULATION_ENABLED:true}
+  sandbox:
+    # Mock gateway checkout and sample data for the web app. Merchants can settle their own payments with it.
+    enabled: ${SANDBOX_ENABLED:true}
+  bootstrap:
+    admin-email: ${ADMIN_EMAIL:}
+    admin-password: ${ADMIN_PASSWORD:}
+  jobs:
+    enabled: ${JOBS_ENABLED:true}
+    refund-recovery-interval: PT1M
+    webhook-recovery-interval: PT30S
+    reconciliation-cron: "0 30 1 * * *"
   webhooks:
     secrets:
       mock: ${MOCK_WEBHOOK_SECRET:payflow-dev-mock-webhook-secret-2026}
@@ -47,7 +86,8 @@ app:
     topic: payment.events
     batch-size: 50
     poll-interval-ms: 2000
-    max-retries: 5
+    # Delays grow to about 17 minutes, so 100 attempts survive a broker outage of roughly a day.
+    max-retries: ${OUTBOX_MAX_RETRIES:100}
     lock-at-most-for: PT30S
     lock-at-least-for: PT0S
   kafka:
@@ -74,10 +114,26 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
   health:
     circuitbreakers:
       enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}

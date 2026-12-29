@@ -1,5 +1,7 @@
 # PayFlow — Complete Study Notes (Foundations Through Phase 0)
 
+> These notes stop at Phase 0. The full guide to the finished project is [COMPLETE_GUIDE.md](COMPLETE_GUIDE.md).
+
 A complete reference of everything built, fixed, and learned so far in **PayFlow**—from checking Java 21 in an empty folder to a Spring Boot 4.2 + PostgreSQL + Flyway + Actuator + Docker Compose (Postgres, Redis, Kafka) + Testcontainers + GitHub Actions CI setup.
 
 ---

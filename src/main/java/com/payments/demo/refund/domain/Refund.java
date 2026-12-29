@@ -57,6 +57,9 @@ public class Refund {
     @Column(name = "failure_reason", length = 500)
     private String failureReason;
 
+    @Column(name = "last_attempt_at")
+    private Instant lastAttemptAt;
+
     @Version
     @Column(nullable = false)
     private Long version;
